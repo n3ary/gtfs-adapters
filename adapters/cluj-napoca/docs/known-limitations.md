@@ -127,6 +127,32 @@ trip IDs might match is **not** calendar-aware in the same way. We may need
 to align `calendar.txt` with CTP's published service calendar — separate
 investigation.
 
+### 4a. A public holiday runs a different timetable — and GTFS has no word for "holiday"
+
+CTP publishes three timetables per line (`LV` Mon–Fri, `S` Saturday, `D`
+Sunday) and, on a public holiday, runs one of them instead of the weekday
+one. Which one it picks comes from its own announcements, and the holiday
+has no name in the feed.
+
+The adapter resolves the date → timetable and publishes it as
+`calendar_dates.txt` (remove the weekday service, add the announced one) —
+the standard GTFS mechanism, so every consumer picks the exception up
+without a special case. The resolution order is: CTP's announcement, then a
+documented override, then the default rule "a Romanian legal holiday runs
+the Sunday timetable".
+
+**Limitations:**
+
+- The **holiday's name** ("Sfântul Andrei") cannot be published — GTFS has
+  no field for it. A consumer can say "special timetable today", not which
+  holiday it is.
+- The **operating window** CTP announces ("06:00–23:00" instead of the
+  normal day plus night service) has no GTFS representation either. It is
+  parsed and logged, not enforced.
+- The default rule is a rule, not a fact: CTP's choices are not perfectly
+  regular (6 Jan 2024 ran the *Saturday* timetable). Rules 1 and 2 exist to
+  correct it wherever there is evidence.
+
 ## 5. Tranzy `stop_code` is sometimes a Roman numeral
 
 **Source:** empirical observation from the ctp-gtfs-adapter fixtures

@@ -19,6 +19,7 @@
 import { info, warnMsg } from '../lib/log-severity.ts';
 import { runDataQualityChecks } from './check/data-quality.ts';
 import { calendarToTxt, reconcileCalendar } from './derive/calendar.ts';
+import { calendarDatesToTxt, reconcileCalendarDates } from './derive/calendarDates.ts';
 import { frequenciesToTxt, reconcileFrequencies } from './derive/frequencies.ts';
 import { seedPatternsByRouteDir, tranzyPatternsByRouteDir } from './derive/patterns.ts';
 import { buildNetworks, formatNetworkUsageSummary } from './emit/networks.ts';
@@ -35,6 +36,7 @@ import { reconcileStops, stopsToTxt } from './merge/stops.ts';
  *   seed: { agencyTxt: string, routes: any[], stops: any[], trips: any[], stopTimes: Map<string, any>, shapesById: Map<string, any> },
  *   tranzy: { routes: any[], stops: any[], trips: any[], shapes: any[], stop_times: any[] } | null,
  *   csv: { byRouteService: Map<string, Map<string, any>>, warnings: string[] },
+ *   announcements?: Map<string, 'LV' | 'S' | 'D'>,
  *   options?: { calendarDays?: number, buildDate?: Date, timing?: object },
  * }} input
  * @returns {{
@@ -46,13 +48,33 @@ import { reconcileStops, stopsToTxt } from './merge/stops.ts';
  *     'trips.txt': string,
  *     'stop_times.txt': string,
  *     'calendar.txt': string,
+ *     'calendar_dates.txt': string,
  *     'feed_info.txt': string,
  *   },
  *   warnings: string[],
  *   stats: object,
  * }}
  */
-export async function reconcile({ seed, tranzy, csv, options = {} }) {
+export async function reconcile({
+  seed,
+  tranzy,
+  csv,
+  announcements,
+  options = {},
+}: {
+  seed: {
+    agencyTxt: string;
+    routes: any[];
+    stops: any[];
+    trips: any[];
+    stopTimes: Map<string, any>;
+    shapesById: Map<string, any>;
+  };
+  tranzy: { routes: any[]; stops: any[]; trips: any[]; shapes: any[]; stop_times: any[] } | null;
+  csv: { byRouteService: Map<string, Map<string, any>>; warnings: string[] };
+  announcements?: Map<string, 'LV' | 'S' | 'D'>;
+  options?: { calendarDays?: number; buildDate?: Date; timing?: object };
+}) {
   const warnings = [];
 
   const { routes, byRouteId: routesByRouteId } = reconcileRoutes({ seed, tranzy, warnings });
@@ -111,6 +133,41 @@ export async function reconcile({ seed, tranzy, csv, options = {} }) {
   });
   if (unknownServiceIds.length > 0) {
     warnings.push(warnMsg(`Unknown service_ids encountered: ${unknownServiceIds.join(', ')}`));
+  }
+
+  // Calendar dates — the per-date exceptions to the weekly pattern.
+  //
+  // `calendar.txt` only knows "Mon-Fri = LV, Sat = S, Sun = D". On a public
+  // holiday CTP runs a different timetable (announced a couple of days
+  // ahead), so without an exception row the feed claims the weekday
+  // timetable runs and riders wait for buses that do not exist.
+  //
+  // `calendar_dates.txt` is the standard GTFS mechanism for this: remove the
+  // weekday service on the date (exception_type 2), add the announced one
+  // (exception_type 1). Dates where the announced timetable matches the
+  // plain weekday pattern produce no rows at all.
+  const calendarStart = calendarRows[0]?.start_date;
+  const calendarEnd = calendarRows[0]?.end_date;
+  let calendarDateRows = [];
+  if (calendarStart && calendarEnd) {
+    const {
+      rows: dateRows,
+      changes: serviceChanges,
+      warnings: dateWarnings,
+    } = reconcileCalendarDates({
+      serviceIds: calendarRows.map((r) => r.service_id),
+      startDate: calendarStart,
+      endDate: calendarEnd,
+      announcements,
+    });
+    calendarDateRows = dateRows;
+    warnings.push(...dateWarnings);
+    if (serviceChanges.length > 0) {
+      console.log(
+        `[calendar_dates] ${serviceChanges.length} date(s) with a non-weekday timetable: ` +
+          serviceChanges.map((c) => `${c.date}=${c.to}`).join(' '),
+      );
+    }
   }
   // (Was: emitted unconditionally even when empty, leaving a trailing
   // colon in the build log. Now guarded by the length check above.)
@@ -232,6 +289,7 @@ export async function reconcile({ seed, tranzy, csv, options = {} }) {
     'trips.txt': await tripsToTxt(allTripRows),
     'stop_times.txt': await stopTimesToTxt(allStopTimeRows),
     'calendar.txt': await calendarToTxt(calendarRows),
+    'calendar_dates.txt': await calendarDatesToTxt(calendarDateRows),
     'frequencies.txt': await frequenciesToTxt(frequencyRows),
     'networks.txt': networksTxt,
     'route_networks.txt': routeNetworksTxt,

@@ -31,6 +31,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { reconcile } from '../assemble/index.ts';
 import { writeGtfsZip } from '../gtfs.ts';
+import { fetchProgramAnnouncements } from '../sources/ctp-announcements/client.ts';
 import { CSV_SERVICE_KEYS } from '../sources/ctp-csv/client.ts';
 import { fetchAllCsvSchedules, fetchCtpCsv } from '../sources/ctp-csv/index.ts';
 import { loadTransitousSeed } from '../sources/transitous/index.ts';
@@ -167,11 +168,37 @@ export async function ingestBuild(opts: IngestOptions): Promise<IngestResult> {
   });
   console.log(`[ctp-csv] scraped ${csv.byRouteService.size} routes`);
 
+  // 3b. CTP "program special" announcements.
+  //
+  // CTP publishes the per-day timetable for a minivacanță (a legal holiday
+  // plus the bridge days around it) as a news item with a table. Those rows
+  // are the operator's authoritative statement of which timetable runs on
+  // which date, and they are what the feed's `calendar_dates.txt` is built
+  // from.
+  //
+  // Best-effort: a fetch failure leaves the map empty and the calendar falls
+  // back to the legal-holiday baseline (see `assemble/derive/serviceCalendar.ts`).
+  // The build must not die because a news page moved.
+  let announcementPrograms = new Map();
+  let announcementSources = [];
+  try {
+    const announcements = await fetchProgramAnnouncements();
+    announcementPrograms = new Map(announcements.rows.map((r) => [r.date, r.program]));
+    announcementSources = announcements.sources;
+    console.log(
+      `[ctp-announcements] ${announcements.rows.length} date(s) from ${announcements.sources.length} announcement(s)` +
+        (announcements.rows.length > 0 ? `: ${announcements.rows.map((r) => `${r.date}=${r.program}`).join(' ')}` : ''),
+    );
+  } catch (err) {
+    console.warn(`[ctp-announcements] failed: ${err.message || err}; using legal-holiday baseline`);
+  }
+
   // 4. Reconcile.
   const { files, warnings, stats } = await reconcile({
     seed,
     tranzy: tranzyData,
     csv,
+    announcements: announcementPrograms,
     options: { calendarDays, buildDate },
   });
 
