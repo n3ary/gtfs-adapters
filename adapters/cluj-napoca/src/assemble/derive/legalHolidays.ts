@@ -37,7 +37,7 @@
  * All dates are 'YYYYMMDD' strings, the format the rest of the adapter uses.
  */
 
-import { MONTH_NAMES } from './roHolidayMonths.ts';
+import { addDays, yearOf } from '../../lib/dates.ts';
 
 /**
  * Art. 139(1) of Codul Muncii: the public holidays Romania observes.
@@ -97,43 +97,6 @@ export function orthodoxEaster(year: number): { month: number; day: number } {
   };
 }
 
-/** Format a Date as 'YYYYMMDD' using UTC fields (no local-time drift). */
-export function yyyymmdd(d: Date): string {
-  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
-}
-
-/** Parse 'YYYYMMDD' into a UTC Date. */
-export function parseYyyymmdd(value: string): Date {
-  const year = Number(value.slice(0, 4));
-  const month = Number(value.slice(4, 6));
-  const day = Number(value.slice(6, 8));
-  return new Date(Date.UTC(year, month - 1, day));
-}
-
-/** Add (or subtract) days on a 'YYYYMMDD' date. */
-export function addDays(value: string, days: number): string {
-  const d = parseYyyymmdd(value);
-  d.setUTCDate(d.getUTCDate() + days);
-  return yyyymmdd(d);
-}
-
-/** Day of week for a 'YYYYMMDD' date: 0 = Sunday .. 6 = Saturday. */
-export function weekdayOf(value: string): number {
-  return parseYyyymmdd(value).getUTCDay();
-}
-
-/** Calendar year of a 'YYYYMMDD' date. */
-export function yearOf(value: string): number {
-  return Number(value.slice(0, 4));
-}
-
-/** The calendar years a window spans. */
-export function yearsIn(startDate: string, endDate: string): number[] {
-  const out: number[] = [];
-  for (let year = yearOf(startDate); year <= yearOf(endDate); year += 1) out.push(year);
-  return out;
-}
-
 /**
  * The public holidays of `year` that follow from the statute, with their
  * official names.
@@ -175,11 +138,3 @@ function dateParts(value: string): [number, number] {
 export function isStatutoryHoliday(value: string): boolean {
   return statutoryHolidays(yearOf(value)).has(value);
 }
-
-/**
- * The official names of the months, for parsing Romanian dates.
- *
- * Exported from its own module so `sources/ro-holidays/` can use it without
- * importing the whole derive layer.
- */
-export { MONTH_NAMES };

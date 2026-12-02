@@ -29,7 +29,7 @@
  * `./client.ts`.
  */
 
-import { PUBLICATION_TIME_ZONE } from './timeZone.ts';
+import { epochToYyyymmdd } from '../../lib/dates.ts';
 
 /** One article of the news index. */
 export interface ParsedNewsItem {
@@ -78,23 +78,6 @@ export function decodeEntities(text: string): string {
     }
     return ENTITIES[entity.toLowerCase()] ?? whole;
   });
-}
-
-/**
- * A publication timestamp as 'YYYYMMDD'.
- *
- * The timestamp is Unix seconds; the calendar day it belongs to is the one
- * in the operator's timezone, not the one in UTC -- an article published at
- * 00:30 local is still that day, not the previous one.
- */
-export function epochToYyyymmdd(epochSeconds: number): string {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: PUBLICATION_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  return formatter.format(new Date(epochSeconds * 1000)).replace(/-/g, '');
 }
 
 /**

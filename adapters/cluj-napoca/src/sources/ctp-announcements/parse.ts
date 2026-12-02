@@ -15,7 +15,7 @@
  * lives in `./client.ts`.
  */
 
-import { MONTH_NAMES } from '../../assemble/derive/legalHolidays.ts';
+import { parseRomanianDate } from '../../lib/dates.ts';
 
 /** Which of CTP's three timetables applies. */
 export type ServiceProgram = 'LV' | 'S' | 'D';
@@ -65,29 +65,6 @@ export function extractYears(html: string): number[] {
   const source = title.length > 0 ? title : htmlToText(html).slice(0, 4000);
   const years = [...source.matchAll(/\b(20\d{2})\b/g)].map((m) => Number(m[1]));
   return [...new Set(years)];
-}
-
-/**
- * Parse a Romanian date cell ("Luni, 30 noiembrie" / "30 noiembrie 2026").
- *
- * @param text     the raw cell text
- * @param yearHint the year to assume when the cell does not carry one
- */
-export function parseRomanianDate(text: string, yearHint: number): string | null {
-  const m = text.match(/(\d{1,2})\s+([a-zA-Zăâîșşțţ]+)/);
-  if (!m) return null;
-  const day = Number(m[1]);
-  const monthName = m[2].toLowerCase().replace(/[ăâîșşțţ]/g, (c) => {
-    const map: Record<string, string> = { ă: 'a', â: 'a', î: 'i', ș: 's', ş: 's', ț: 't', ţ: 't' };
-    return map[c] ?? c;
-  });
-  const month = MONTH_NAMES[monthName];
-  if (!month || day < 1 || day > 31) return null;
-
-  // An explicit year in the cell wins over the hint.
-  const explicit = text.match(/\b(20\d{2})\b/);
-  const year = explicit ? Number(explicit[1]) : yearHint;
-  return `${year}${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}`;
 }
 
 /**

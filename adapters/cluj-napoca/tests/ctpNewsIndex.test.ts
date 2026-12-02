@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  decodeEntities,
-  epochToYyyymmdd,
-  parseNewsIndex,
-  parseNewsPagination,
-} from '../src/sources/ctp-announcements/newsIndex.ts';
+import { decodeEntities, parseNewsIndex, parseNewsPagination } from '../src/sources/ctp-announcements/newsIndex.ts';
 
 /**
  * Trimmed copy of CTP's real news-index markup.
@@ -109,18 +104,6 @@ describe('parseNewsPagination', () => {
 
   it('falls back to the default stride when the page has no links', () => {
     expect(parseNewsPagination('<div></div>')).toEqual({ stride: 6, lastStart: 0 });
-  });
-});
-
-describe('epochToYyyymmdd', () => {
-  it('puts a timestamp on the day it belongs to in the operator’s timezone', () => {
-    // 1795764240 = 2026-11-27 09:24 in Bucharest.
-    expect(epochToYyyymmdd(1795764240)).toBe('20261127');
-  });
-
-  it('keeps a late-evening publication on its own day', () => {
-    // 2026-11-27 23:30 Bucharest = 21:30 UTC — the same day either way.
-    expect(epochToYyyymmdd(Math.floor(Date.parse('2026-11-27T21:30:00Z') / 1000))).toBe('20261127');
   });
 });
 

@@ -18,7 +18,8 @@
  * for is the operator agreeing with the law.
  */
 
-import { statutoryHolidays, yearOf } from './legalHolidays.ts';
+import { yearOf } from '../../lib/dates.ts';
+import { statutoryHolidays } from './legalHolidays.ts';
 import type { OfficialHoliday } from './serviceCalendar.ts';
 
 /** A day granted off by the Government's yearly decision. */

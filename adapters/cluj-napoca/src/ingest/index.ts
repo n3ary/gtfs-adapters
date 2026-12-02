@@ -29,9 +29,9 @@
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { addDays, yyyymmdd } from '../assemble/derive/legalHolidays.ts';
 import { reconcile } from '../assemble/index.ts';
 import { writeGtfsZip } from '../gtfs.ts';
+import { feedWindow, yearsIn } from '../lib/dates.ts';
 import { fetchProgramAnnouncements } from '../sources/ctp-announcements/client.ts';
 import { CSV_SERVICE_KEYS } from '../sources/ctp-csv/client.ts';
 import { fetchAllCsvSchedules, fetchCtpCsv } from '../sources/ctp-csv/index.ts';
@@ -207,8 +207,7 @@ export async function ingestBuild(opts: IngestOptions): Promise<IngestResult> {
   // holiday; it just misses the bridge days the Government added.
   const governmentDecisions = new Map();
   try {
-    const windowStart = yyyymmdd(buildDate);
-    const windowEnd = yyyymmdd(addDays(buildDate, calendarDays));
+    const { startDate: windowStart, endDate: windowEnd } = feedWindow(buildDate, calendarDays);
     const years = yearsIn(windowStart, windowEnd);
     const decisions = await fetchGovernmentHolidays(years);
     for (const year of years) {

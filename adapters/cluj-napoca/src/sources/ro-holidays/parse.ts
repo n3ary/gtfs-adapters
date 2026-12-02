@@ -19,7 +19,7 @@
  * `./client.ts`.
  */
 
-import { MONTH_NAMES } from '../../assemble/derive/roHolidayMonths.ts';
+import { monthNumber } from '../../lib/dates.ts';
 
 /** A day in the decision, with the official name where the text gives one. */
 export interface GovernmentHoliday {
@@ -80,7 +80,7 @@ export function parseGovernmentDecisionDates(text: string): GovernmentHoliday[] 
   const seen = new Set<string>();
   for (const match of list.matchAll(/(\d{1,2})\s+([a-zA-ZăâîșşțĂÂÎȘȚț]+)/g)) {
     const day = Number(match[1]);
-    const month = MONTH_NAMES[match[2].toLowerCase()];
+    const month = monthNumber(match[2]);
     if (!month || day < 1 || day > 31) continue;
     const key = `${year}${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}`;
     if (seen.has(key)) continue;

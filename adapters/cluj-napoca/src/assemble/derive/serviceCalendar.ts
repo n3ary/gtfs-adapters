@@ -35,8 +35,8 @@
  * the two disagree so a human can look.
  */
 
+import { weekdayOf } from '../../lib/dates.ts';
 import type { ServiceProgram } from '../../sources/ctp-announcements/parse.ts';
-import { weekdayOf } from './legalHolidays.ts';
 
 export type { ServiceProgram };
 

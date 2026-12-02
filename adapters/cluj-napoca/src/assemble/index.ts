@@ -16,6 +16,7 @@
  * Returns everything the zip writer needs in `src/gtfs.js`.
  */
 
+import { feedDay } from '../lib/dates.ts';
 import { info, warnMsg } from '../lib/log-severity.ts';
 import { runDataQualityChecks } from './check/data-quality.ts';
 import { calendarToTxt, reconcileCalendar } from './derive/calendar.ts';
@@ -380,9 +381,7 @@ function ensureAgencyTimezone(seedAgencyTxt, tz) {
 }
 
 function feedInfoTxt({ buildDate, startDate, endDate }) {
-  const yyyymmdd = (d) =>
-    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const version = yyyymmdd(buildDate);
+  const version = feedDay(buildDate);
   return (
     [
       'feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version',

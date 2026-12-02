@@ -4,7 +4,6 @@ import {
   htmlToText,
   parseProgram,
   parseProgramAnnouncement,
-  parseRomanianDate,
 } from '../src/sources/ctp-announcements/parse.ts';
 
 /**
@@ -48,22 +47,6 @@ describe('parseProgram', () => {
     expect(parseProgram('conform programului de circulație aferent zilelor lucrătoare')).toBe('LV');
     expect(parseProgram('Program de circulație aferent zilelor lucrătoare')).toBe('LV');
     expect(parseProgram('nimic util')).toBeNull();
-  });
-});
-
-describe('parseRomanianDate', () => {
-  it('reads the day-and-month cells CTP publishes', () => {
-    expect(parseRomanianDate('Luni, 30 noiembrie', 2026)).toBe('20261130');
-    expect(parseRomanianDate('Marți, 1 decembrie', 2026)).toBe('20261201');
-    expect(parseRomanianDate('Duminică, 29 noiembrie', 2026)).toBe('20261129');
-  });
-
-  it('prefers a year written in the cell', () => {
-    expect(parseRomanianDate('Luni, 30 noiembrie 2027', 2026)).toBe('20271130');
-  });
-
-  it('rejects cells it cannot read', () => {
-    expect(parseRomanianDate('Nu circulă.', 2026)).toBeNull();
   });
 });
 

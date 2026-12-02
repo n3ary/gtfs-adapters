@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  addDays,
-  isStatutoryHoliday,
-  orthodoxEaster,
-  statutoryHolidays,
-  weekdayOf,
-  yearsIn,
-} from '../src/assemble/derive/legalHolidays.ts';
+import { isStatutoryHoliday, orthodoxEaster, statutoryHolidays } from '../src/assemble/derive/legalHolidays.ts';
 
 describe('orthodoxEaster', () => {
   it('matches the published Orthodox Easter dates', () => {
@@ -81,25 +74,7 @@ describe('statutoryHolidays', () => {
   });
 });
 
-describe('date helpers', () => {
-  it('adds days across a month boundary', () => {
-    expect(addDays('20261130', 1)).toBe('20261201');
-    expect(addDays('20261231', 1)).toBe('20270101');
-    expect(addDays('20260301', -1)).toBe('20260228');
-  });
-
-  it('reports weekdays with 0 = Sunday', () => {
-    expect(weekdayOf('20261130')).toBe(1); // Monday
-    expect(weekdayOf('20261201')).toBe(2); // Tuesday
-    expect(weekdayOf('20261128')).toBe(6); // Saturday
-    expect(weekdayOf('20261129')).toBe(0); // Sunday
-  });
-
-  it('lists the years a window spans', () => {
-    expect(yearsIn('20261130', '20270529')).toEqual([2026, 2027]);
-    expect(yearsIn('20260101', '20261231')).toEqual([2026]);
-  });
-
+describe('isStatutoryHoliday', () => {
   it('recognises statutory holidays', () => {
     expect(isStatutoryHoliday('20261130')).toBe(true);
     expect(isStatutoryHoliday('20261201')).toBe(true);
