@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { parsePublishedDate } from '../src/sources/ctp-announcements/client.ts';
 import {
   extractYears,
   htmlToText,
@@ -111,10 +110,5 @@ describe('helpers', () => {
 
   it('finds the years mentioned in the title', () => {
     expect(extractYears(ANNOUNCEMENT_HTML)).toEqual([2026]);
-  });
-
-  it('reads a Romanian publication date', () => {
-    expect(parsePublishedDate('Noiembrie 27 2026')).toBe('20261127');
-    expect(parsePublishedDate('nu e o data')).toBeNull();
   });
 });

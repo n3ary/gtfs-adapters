@@ -12,7 +12,8 @@
  * die because a news page moved.
  */
 
-import { type AnnouncementRow, htmlToText, parseProgramAnnouncement } from './parse.ts';
+import { type ParsedNewsItem, parseNewsIndex, parseNewsPagination } from './newsIndex.ts';
+import { type AnnouncementRow, parseProgramAnnouncement } from './parse.ts';
 
 const BASE_URL = 'https://ctpcj.ro';
 const NEWS_INDEX = `${BASE_URL}/index.php/ro/despre-noi/stiri`;
@@ -40,71 +41,76 @@ export interface NewsItem {
   published: string | null;
 }
 
-const MONTHS: Record<string, number> = {
-  ianuarie: 1,
-  februarie: 2,
-  martie: 3,
-  aprilie: 4,
-  mai: 5,
-  iunie: 6,
-  iulie: 7,
-  august: 8,
-  septembrie: 9,
-  octombrie: 10,
-  noiembrie: 11,
-  decembrie: 12,
-};
-
-/**
- * Parse a Romanian publication date ("Noiembrie 27 2026") as 'YYYYMMDD'.
- */
-export function parsePublishedDate(text: string): string | null {
-  const m = text.match(/([a-zA-Zăâîșşțţ]+)\s+(\d{1,2})\s+(20\d{2})/);
-  if (!m) return null;
-  const month = MONTHS[m[1].toLowerCase()];
-  if (!month) return null;
-  return `${m[3]}${String(month).padStart(2, '0')}${String(Number(m[2])).padStart(2, '0')}`;
-}
-
 /**
  * Read the news index and return its items (newest first).
+ *
+ * The index is paginated (`?start=N`) and the pages go back years. Walking
+ * them is what makes the announcement source durable: a minivacanța
+ * announcement for a date that has already passed is still in the archive,
+ * so nothing about the past has to be written down in the source to
+ * remember what the operator did.
+ *
+ * The walk follows the index's own pagination links (the stride and the
+ * last page are read off the page), so it does not have to assume how many
+ * articles a page holds.
+ *
+ * @param maxPages how many pages to walk back. 12 pages is roughly a year
+ *                 of CTP's news items.
  */
-export async function fetchNewsIndex(opts: { fetchImpl?: typeof fetch } = {}): Promise<NewsItem[]> {
+export async function fetchNewsIndex(opts: { fetchImpl?: typeof fetch; maxPages?: number } = {}): Promise<NewsItem[]> {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
-  try {
-    const res = await fetchImpl(NEWS_INDEX, {
-      headers: WAF_HEADERS,
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) {
-      console.warn(`[ctp-announcements] news index HTTP ${res.status}`);
-      return [];
-    }
-    const html = await res.text();
+  const maxPages = opts.maxPages ?? 12;
+  const items = new Map<string, NewsItem>();
+  let start = 0;
+  let stride = 6;
+  let lastStart = 0;
 
-    const items: NewsItem[] = [];
-    // Each entry: <a href="/index.php/ro/despre-noi/stiri/<slug>/<id>" title="...">Title</a>
-    // followed a little later by the publication date.
-    const pattern =
-      /<a href="(\/index\.php\/ro\/despre-noi\/stiri\/[^"]+)"[^>]*title="([^"]*)"[\s\S]{0,600}?([A-Za-zăâîșşțţ]+\s+\d{1,2}\s+20\d{2})/gi;
-    for (const m of html.matchAll(pattern)) {
-      items.push({
-        href: `${BASE_URL}${m[1]}`,
-        title: htmlToText(m[2]),
-        published: parsePublishedDate(m[3]),
+  for (let page = 0; page < maxPages; page += 1) {
+    const url = page === 0 ? NEWS_INDEX : `${NEWS_INDEX}?start=${start}`;
+    let html: string;
+    try {
+      const res = await fetchImpl(url, {
+        headers: WAF_HEADERS,
+        signal: AbortSignal.timeout(20_000),
       });
+      if (!res.ok) {
+        console.warn(`[ctp-announcements] news index HTTP ${res.status}`);
+        break;
+      }
+      html = await res.text();
+    } catch (err) {
+      console.warn(`[ctp-announcements] news index failed: ${err.message || err}`);
+      break;
     }
-    // Fall back to a link-only scan if the date-proximity pattern missed.
-    if (items.length === 0) {
-      for (const m of html.matchAll(/<a href="(\/index\.php\/ro\/despre-noi\/stiri\/[^"]+)"/gi)) {
-        items.push({ href: `${BASE_URL}${m[1]}`, title: '', published: null });
+
+    // The pagination tells the walk where the next page is and where the
+    // archive ends.
+    const pagination = parseNewsPagination(html);
+    stride = pagination.stride;
+    lastStart = pagination.lastStart;
+
+    const pageItems = parseNewsIndex(html);
+    // A page with nothing on it ends the archive.
+    if (pageItems.length === 0) break;
+
+    for (const item of pageItems) {
+      const known = items.get(item.href);
+      // The "more articles" block reports a link without metadata; the page
+      // that owns the article supplies them later in the walk.
+      if (!known || (!known.title && item.title) || (!known.published && item.published)) {
+        items.set(item.href, {
+          href: `${BASE_URL}${item.href}`,
+          title: item.title || known?.title || '',
+          published: item.published ?? known?.published ?? null,
+        });
       }
     }
-    return items;
-  } catch (err) {
-    console.warn(`[ctp-announcements] news index failed: ${err.message || err}`);
-    return [];
+
+    if (start >= lastStart) break;
+    start += stride;
   }
+
+  return [...items.values()];
 }
 
 /**
@@ -126,9 +132,12 @@ export async function fetchProgramAnnouncements(
   opts: { fetchImpl?: typeof fetch; maxPages?: number } = {},
 ): Promise<{ rows: AnnouncementRow[]; sources: string[] }> {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
-  const maxPages = opts.maxPages ?? 6;
+  const maxPages = opts.maxPages ?? 24;
 
-  const index = await fetchNewsIndex({ fetchImpl });
+  // The archive is walked, so the candidates are every program announcement
+  // in it -- not just the last few. That is what lets a date in the past be
+  // resolved without anything hardcoded.
+  const index = await fetchNewsIndex({ fetchImpl, maxPages });
   const candidates = index.filter(looksLikeProgramAnnouncement).slice(0, maxPages);
 
   const rows: AnnouncementRow[] = [];
