@@ -2,7 +2,7 @@
 # [check] PR validation (on PR)
 #
 # Validates every PR: shared ASCII + standards-drift checks, repo-specific
-# check + lint + test per adapter (matrix). Never pushes to the branch.
+# check + lint + test over every adapter. Never pushes to the branch.
 #
 # Trigger:     pull_request
 # Permissions: contents: read
@@ -19,7 +19,7 @@ on:
 # Shared base PR-validation lives in n3ary/actions and bundles:
 #   - ascii-check (commit msgs + PR title)
 #   - drift-check (vendored n3ary/standards SHA)
-# Repo-specific jobs (validate matrix per adapter) stay local.
+# Repo-specific jobs (validate) stay local.
 
 permissions:
   contents: read
@@ -39,10 +39,23 @@ jobs:
     # Refs:
     #   - https://docs.github.com/en/code-security/dependabot/working-with-dependabot/configuring-access-to-private-packages-for-dependabot-version-updates
     if: github.actor != 'dependabot[bot]'
-    strategy:
-      fail-fast: false
-      matrix:
-        adapter: [cluj-napoca]
+    # No matrix here, on purpose. GitHub names a matrix job's check
+    # "<job> (<matrix value>)" - e.g. "validate (cluj-napoca)" - but a
+    # job skipped by the `if:` above reports under the bare job name
+    # ("validate"), because the job-level `if` is evaluated before the
+    # matrix is expanded. Branch protection stores one context string,
+    # so it can require either "validate" or "validate (cluj-napoca)"
+    # but never both: requiring the matrix name leaves Dependabot PRs
+    # waiting forever for a check that is never reported, and requiring
+    # the bare name leaves every normal PR waiting forever. A single
+    # non-matrix job reports "validate" in both cases, so one context
+    # satisfies both. This also matches the required-check name used
+    # by every other n3ary repo (app, gtfs, gtfs-publisher).
+    #
+    # The per-adapter isolation the matrix provided is kept by running
+    # each adapter's own scripts via `pnpm -r run <script>`, which
+    # walks every workspace package. A new adapter is picked up
+    # automatically - no edit to this file or to branch protection.
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -60,13 +73,17 @@ jobs:
         with:
           auth-token: ${{ secrets.NPM_TOKEN }}
 
-      - name: Check (matrix adapter)
-        run: pnpm --filter @n3ary/gtfs-adapter-${{ matrix.adapter }} check
+      - name: Check (all adapters)
+        # `pnpm -r run <script>` walks every workspace package and runs
+        # that package's own script, so each adapter is still checked in
+        # isolation - the isolation the matrix used to provide.
+        run: pnpm -r run check
 
-      - name: Lint (matrix adapter)
-        # Biome is installed once at the workspace root; the adapter script
-        # runs `biome check src tests` with the root biome.json config.
-        run: pnpm --filter @n3ary/gtfs-adapter-${{ matrix.adapter }} lint
+      - name: Lint (all adapters)
+        # Biome is installed once at the workspace root; each adapter's
+        # lint script runs `biome check src tests` with the root
+        # biome.json config.
+        run: pnpm -r run lint
 
-      - name: Test (matrix adapter)
-        run: pnpm --filter @n3ary/gtfs-adapter-${{ matrix.adapter }} test
+      - name: Test (all adapters)
+        run: pnpm -r run test
