@@ -22,8 +22,9 @@ import { runDataQualityChecks } from './check/data-quality.ts';
 import { calendarToTxt, reconcileCalendar } from './derive/calendar.ts';
 import { calendarDatesToTxt, reconcileCalendarDates } from './derive/calendarDates.ts';
 import { frequenciesToTxt, reconcileFrequencies } from './derive/frequencies.ts';
-import { officialHolidaysForWindow } from './derive/officialHolidays.ts';
+import { type GovernmentDay, officialHolidaysForWindow } from './derive/officialHolidays.ts';
 import { seedPatternsByRouteDir, tranzyPatternsByRouteDir } from './derive/patterns.ts';
+import type { ServiceProgram } from './derive/serviceCalendar.ts';
 import { buildHolidaysTxt } from './emit/holidayMarker.ts';
 import { buildNetworks, formatNetworkUsageSummary } from './emit/networks.ts';
 import { buildRouteTags, formatRouteTagsSummary } from './emit/routeTags.ts';
@@ -39,7 +40,8 @@ import { reconcileStops, stopsToTxt } from './merge/stops.ts';
  *   seed: { agencyTxt: string, routes: any[], stops: any[], trips: any[], stopTimes: Map<string, any>, shapesById: Map<string, any> },
  *   tranzy: { routes: any[], stops: any[], trips: any[], shapes: any[], stop_times: any[] } | null,
  *   csv: { byRouteService: Map<string, Map<string, any>>, warnings: string[] },
- *   announcements?: Map<string, 'LV' | 'S' | 'D'>,
+ *   announcements?: Map<string, ServiceProgram>,
+ *   governmentDecisions?: Map<number, GovernmentDay[]>,
  *   options?: { calendarDays?: number, buildDate?: Date, timing?: object },
  * }} input
  * @returns {{
@@ -76,8 +78,8 @@ export async function reconcile({
   };
   tranzy: { routes: any[]; stops: any[]; trips: any[]; shapes: any[]; stop_times: any[] } | null;
   csv: { byRouteService: Map<string, Map<string, any>>; warnings: string[] };
-  announcements?: Map<string, 'LV' | 'S' | 'D'>;
-  governmentDecisions?: Map<number, Array<{ date: string; name: string | null; source: string }>>;
+  announcements?: Map<string, ServiceProgram>;
+  governmentDecisions?: Map<number, GovernmentDay[]>;
   options?: { calendarDays?: number; buildDate?: Date; timing?: object };
 }) {
   const warnings = [];

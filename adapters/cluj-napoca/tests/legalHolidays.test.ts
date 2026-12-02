@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isStatutoryHoliday, orthodoxEaster, statutoryHolidays } from '../src/assemble/derive/legalHolidays.ts';
+import { orthodoxEaster, statutoryHolidays } from '../src/assemble/derive/legalHolidays.ts';
 
 describe('orthodoxEaster', () => {
   it('matches the published Orthodox Easter dates', () => {
@@ -71,14 +71,5 @@ describe('statutoryHolidays', () => {
     expect(statutoryHolidays(2024).size).toBe(17);
     expect([...statutoryHolidays(2024).keys()]).toContain('20240124');
     expect([...statutoryHolidays(2030).keys()]).toContain('20300124');
-  });
-});
-
-describe('isStatutoryHoliday', () => {
-  it('recognises statutory holidays', () => {
-    expect(isStatutoryHoliday('20261130')).toBe(true);
-    expect(isStatutoryHoliday('20261201')).toBe(true);
-    expect(isStatutoryHoliday('20261202')).toBe(false);
-    expect(isStatutoryHoliday('20261128')).toBe(false);
   });
 });

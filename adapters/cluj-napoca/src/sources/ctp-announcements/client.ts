@@ -12,34 +12,13 @@
  * die because a news page moved.
  */
 
+import { feedDay, yearOf } from '../../lib/dates.ts';
+import { USER_AGENT } from '../../lib/seed.ts';
 import { type ParsedNewsItem, parseNewsIndex, parseNewsPagination } from './newsIndex.ts';
 import { type AnnouncementRow, parseProgramAnnouncement } from './parse.ts';
 
 const BASE_URL = 'https://ctpcj.ro';
 const NEWS_INDEX = `${BASE_URL}/index.php/ro/despre-noi/stiri`;
-
-/**
- * ctpcj.ro's WAF treats default Node fetch headers as suspicious — the same
- * header set the CSV client uses (see `../ctp-csv/client.ts`).
- */
-const WAF_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-  'Accept-Language': 'ro-RO,ro;q=0.9,en-US;q=0.8,en;q=0.7',
-  Referer: `${BASE_URL}/index.php/ro/orare-linii/linii-urbane`,
-  'Sec-Fetch-Dest': 'document',
-  'Sec-Fetch-Mode': 'navigate',
-  'Sec-Fetch-Site': 'same-origin',
-  'Sec-Fetch-User': '?1',
-  'Upgrade-Insecure-Requests': '1',
-};
-
-export interface NewsItem {
-  href: string;
-  title: string;
-  /** Publication date as 'YYYYMMDD', when the index exposes one. */
-  published: string | null;
-}
 
 /**
  * Read the news index and return its items (newest first).
@@ -57,10 +36,10 @@ export interface NewsItem {
  * @param maxPages how many pages to walk back. 12 pages is roughly a year
  *                 of CTP's news items.
  */
-export async function fetchNewsIndex(opts: { fetchImpl?: typeof fetch; maxPages?: number } = {}): Promise<NewsItem[]> {
+async function fetchNewsIndex(opts: { fetchImpl?: typeof fetch; maxPages?: number } = {}): Promise<ParsedNewsItem[]> {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   const maxPages = opts.maxPages ?? 12;
-  const items = new Map<string, NewsItem>();
+  const items = new Map<string, ParsedNewsItem>();
   let start = 0;
   let stride = 6;
   let lastStart = 0;
@@ -70,7 +49,7 @@ export async function fetchNewsIndex(opts: { fetchImpl?: typeof fetch; maxPages?
     let html: string;
     try {
       const res = await fetchImpl(url, {
-        headers: WAF_HEADERS,
+        headers: { 'User-Agent': USER_AGENT },
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) {
@@ -99,7 +78,7 @@ export async function fetchNewsIndex(opts: { fetchImpl?: typeof fetch; maxPages?
       // that owns the article supplies them later in the walk.
       if (!known || (!known.title && item.title) || (!known.published && item.published)) {
         items.set(item.href, {
-          href: `${BASE_URL}${item.href}`,
+          href: item.href,
           title: item.title || known?.title || '',
           published: item.published ?? known?.published ?? null,
         });
@@ -118,9 +97,8 @@ export async function fetchNewsIndex(opts: { fetchImpl?: typeof fetch; maxPages?
  * The parser drops anything that turns out not to carry a program table, so
  * this filter only has to be cheap, not exact.
  */
-export function looksLikeProgramAnnouncement(item: NewsItem): boolean {
-  const t = item.title.toLowerCase();
-  return t.includes('program');
+function looksLikeProgramAnnouncement(item: ParsedNewsItem): boolean {
+  return item.title.toLowerCase().includes('program');
 }
 
 /**
@@ -144,23 +122,26 @@ export async function fetchProgramAnnouncements(
   const sources: string[] = [];
 
   for (const item of candidates) {
+    const url = `${BASE_URL}${item.href}`;
     try {
-      const res = await fetchImpl(item.href, {
-        headers: WAF_HEADERS,
+      const res = await fetchImpl(url, {
+        headers: { 'User-Agent': USER_AGENT },
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) {
-        console.warn(`[ctp-announcements] ${item.href} -> HTTP ${res.status}`);
+        console.warn(`[ctp-announcements] ${url} -> HTTP ${res.status}`);
         continue;
       }
       const html = await res.text();
-      const yearHint = item.published ? Number(item.published.slice(0, 4)) : new Date().getFullYear();
+      // The year the announcement is about: the one it was published in, or
+      // the feed's current year when the index does not say.
+      const yearHint = item.published ? yearOf(item.published) : yearOf(feedDay(new Date()));
       const parsed = parseProgramAnnouncement(html, yearHint);
-      if (parsed.rows.length === 0) continue;
-      rows.push(...parsed.rows);
-      sources.push(item.href);
+      if (parsed.length === 0) continue;
+      rows.push(...parsed);
+      sources.push(url);
     } catch (err) {
-      console.warn(`[ctp-announcements] ${item.href} failed: ${err.message || err}`);
+      console.warn(`[ctp-announcements] ${url} failed: ${err.message || err}`);
     }
   }
 

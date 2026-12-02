@@ -37,7 +37,7 @@
  * All dates are 'YYYYMMDD' strings, the format the rest of the adapter uses.
  */
 
-import { addDays, yearOf } from '../../lib/dates.ts';
+import { addDays } from '../../lib/dates.ts';
 
 /**
  * Art. 139(1) of Codul Muncii: the public holidays Romania observes.
@@ -132,9 +132,4 @@ export function statutoryHolidays(year: number): Map<string, string> {
 /** Split a 'YYYYMMDD' date back into [month, day] for `add()`. */
 function dateParts(value: string): [number, number] {
   return [Number(value.slice(4, 6)), Number(value.slice(6, 8))];
-}
-
-/** Is `value` ('YYYYMMDD') a public holiday under the statute? */
-export function isStatutoryHoliday(value: string): boolean {
-  return statutoryHolidays(yearOf(value)).has(value);
 }

@@ -54,7 +54,7 @@ export function officialHolidaysForWindow(
     }
   }
 
-  for (const [year, days] of decisions) {
+  for (const days of decisions.values()) {
     for (const day of days) {
       if (day.date < startDate || day.date > endDate) continue;
       // A day that is already a public holiday keeps the law's name.

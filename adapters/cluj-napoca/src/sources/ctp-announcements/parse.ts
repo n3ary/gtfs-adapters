@@ -16,6 +16,7 @@
  */
 
 import { parseRomanianDate } from '../../lib/dates.ts';
+import { htmlToText } from '../../lib/html.ts';
 
 /** Which of CTP's three timetables applies. */
 export type ServiceProgram = 'LV' | 'S' | 'D';
@@ -27,28 +28,15 @@ export interface AnnouncementRow {
   program: ServiceProgram;
   /** Announced operating window, e.g. '06:00–23:00'. Kept for the build log. */
   window: string | null;
-  /** Unparsed cells, for diagnostics. */
-  raw: { date: string; window: string; program: string };
-}
-
-/** Strip tags, decode the handful of entities CTP emits, collapse whitespace. */
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
-    .replace(/&[a-z]+;/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 /** Every `<table>...</table>` block in the document. */
-export function extractTables(html: string): string[] {
+function extractTables(html: string): string[] {
   return html.match(/<table[\s\S]*?<\/table>/gi) ?? [];
 }
 
 /** The `<h1>` title, as text. */
-export function extractTitle(html: string): string {
+function extractTitle(html: string): string {
   const m = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   return m ? htmlToText(m[1]) : '';
 }
@@ -60,7 +48,7 @@ export function extractTitle(html: string): string {
  * one year. A range that crosses new year ("... 28 decembrie 2026 - 3 ianuarie
  * 2027") yields two, and the row months decide which applies.
  */
-export function extractYears(html: string): number[] {
+function extractYears(html: string): number[] {
   const title = extractTitle(html);
   const source = title.length > 0 ? title : htmlToText(html).slice(0, 4000);
   const years = [...source.matchAll(/\b(20\d{2})\b/g)].map((m) => Number(m[1]));
@@ -99,7 +87,7 @@ export function parseProgram(text: string): ServiceProgram | null {
  * `<tr>` of the table (a table with no thead). Data rows come from the
  * `<tbody>` when there is one.
  */
-export function parseTableRows(tableHtml: string): { header: string[]; rows: string[][] } {
+function parseTableRows(tableHtml: string): { header: string[]; rows: string[][] } {
   const cellsOf = (html: string) =>
     [...html.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => htmlToText(c[1]));
   const rowsOf = (html: string) =>
@@ -128,7 +116,7 @@ export function parseTableRows(tableHtml: string): { header: string[]; rows: str
  * @param html      the announcement page
  * @param yearHint  fallback year when the title carries none
  */
-export function parseProgramAnnouncement(html: string, yearHint: number): { rows: AnnouncementRow[]; year: number } {
+export function parseProgramAnnouncement(html: string, yearHint: number): AnnouncementRow[] {
   const years = extractYears(html);
   const year = years.length > 0 ? years[0] : yearHint;
 
@@ -170,10 +158,9 @@ export function parseProgramAnnouncement(html: string, yearHint: number): { rows
         date: parsedDate,
         program,
         window: windowCell ?? null,
-        raw: { date: dateText, window: windowCell ?? '', program: programText },
       });
     }
   }
 
-  return { rows, year };
+  return rows;
 }

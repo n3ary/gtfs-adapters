@@ -182,14 +182,14 @@ export async function ingestBuild(opts: IngestOptions): Promise<IngestResult> {
   // back to the legal-holiday baseline (see `assemble/derive/serviceCalendar.ts`).
   // The build must not die because a news page moved.
   let announcementPrograms = new Map();
-  let announcementSources = [];
   try {
     const announcements = await fetchProgramAnnouncements();
     announcementPrograms = new Map(announcements.rows.map((r) => [r.date, r.program]));
-    announcementSources = announcements.sources;
     console.log(
       `[ctp-announcements] ${announcements.rows.length} date(s) from ${announcements.sources.length} announcement(s)` +
-        (announcements.rows.length > 0 ? `: ${announcements.rows.map((r) => `${r.date}=${r.program}`).join(' ')}` : ''),
+        (announcements.rows.length > 0
+          ? `: ${announcements.rows.map((r) => `${r.date}=${r.program}${r.window ? ` (${r.window})` : ''}`).join(' ')}`
+          : ''),
     );
   } catch (err) {
     console.warn(`[ctp-announcements] failed: ${err.message || err}; using legal-holiday baseline`);

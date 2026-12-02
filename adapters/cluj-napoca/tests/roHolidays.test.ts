@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  htmlToText,
-  parseDecisionYear,
-  parseGovernmentDecisionDates,
-  parseSearchResults,
-} from '../src/sources/ro-holidays/parse.ts';
+import { parseDecisionYear, parseDocumentIds, parseGovernmentDecisionDates } from '../src/sources/ro-holidays/parse.ts';
 
 describe('parseDecisionYear', () => {
   it('reads the year the decision is about, not the year it was published', () => {
@@ -51,21 +46,12 @@ describe('parseGovernmentDecisionDates', () => {
   });
 });
 
-describe('parseSearchResults', () => {
-  it('reads the document ids and their publication dates', () => {
+describe('parseDocumentIds', () => {
+  it('reads the document ids on a result page, once each', () => {
     const html =
       '<a href="/Public/DetaliiDocument/293478">13. HOTARARE 2 10/01/2025</a>' +
       '<a href="/Public/DetaliiDocument/293478">Vizualizeaza</a>' +
       '<a href="/Public/DetaliiDocument/277690">14. HOTARARE 1307 21/12/2023</a>';
-    expect(parseSearchResults(html)).toEqual([
-      { id: '293478', published: '10/01/2025' },
-      { id: '277690', published: '21/12/2023' },
-    ]);
-  });
-});
-
-describe('htmlToText', () => {
-  it('drops the markup and keeps the words', () => {
-    expect(htmlToText('<p>Articolul 1 <b>ziua</b> de 2 mai</p>')).toContain('Articolul 1 ziua de 2 mai');
+    expect(parseDocumentIds(html)).toEqual(['293478', '277690']);
   });
 });

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  extractYears,
-  htmlToText,
-  parseProgram,
-  parseProgramAnnouncement,
-} from '../src/sources/ctp-announcements/parse.ts';
+import { parseProgram, parseProgramAnnouncement } from '../src/sources/ctp-announcements/parse.ts';
 
 /**
  * Trimmed copy of CTP's real announcement markup — the "Programul
@@ -52,8 +47,7 @@ describe('parseProgram', () => {
 
 describe('parseProgramAnnouncement', () => {
   it('reads the per-date programmes out of the announcement table', () => {
-    const { rows, year } = parseProgramAnnouncement(ANNOUNCEMENT_HTML, 2026);
-    expect(year).toBe(2026);
+    const rows = parseProgramAnnouncement(ANNOUNCEMENT_HTML, 2026);
     expect(rows.map((r) => [r.date, r.program])).toEqual([
       ['20261128', 'S'],
       ['20261129', 'D'],
@@ -63,13 +57,13 @@ describe('parseProgramAnnouncement', () => {
   });
 
   it('keeps the announced operating window for the build log', () => {
-    const { rows } = parseProgramAnnouncement(ANNOUNCEMENT_HTML, 2026);
+    const rows = parseProgramAnnouncement(ANNOUNCEMENT_HTML, 2026);
     expect(rows[0].window).toBe('05:30 – 23:00');
     expect(rows[3].window).toBe('06:00 – 23:00');
   });
 
   it('ignores pages without a programme table', () => {
-    const { rows } = parseProgramAnnouncement(
+    const rows = parseProgramAnnouncement(
       '<html><body><h1>Noua linie metropolitană M28</h1><p>Text.</p></body></html>',
       2026,
     );
@@ -81,17 +75,7 @@ describe('parseProgramAnnouncement', () => {
       '28 noiembrie – 1 decembrie 2026',
       '28 decembrie 2026 – 3 ianuarie 2027',
     ).replace('Sâmbătă, 28 noiembrie', 'Luni, 28 decembrie');
-    const { rows } = parseProgramAnnouncement(html, 2026);
+    const rows = parseProgramAnnouncement(html, 2026);
     expect(rows[0].date).toBe('20261228');
-  });
-});
-
-describe('helpers', () => {
-  it('collapses whitespace and strips tags', () => {
-    expect(htmlToText('<b>Program de sâmbătă</b>')).toBe('Program de sâmbătă');
-  });
-
-  it('finds the years mentioned in the title', () => {
-    expect(extractYears(ANNOUNCEMENT_HTML)).toEqual([2026]);
   });
 });

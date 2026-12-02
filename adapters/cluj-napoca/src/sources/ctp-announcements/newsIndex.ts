@@ -69,7 +69,7 @@ const ENTITIES: Record<string, string> = {
 };
 
 /** Decode the HTML entities a headline can carry. */
-export function decodeEntities(text: string): string {
+function decodeEntities(text: string): string {
   return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, entity: string) => {
     if (entity.startsWith('#')) {
       const hex = entity[1] === 'x' || entity[1] === 'X';

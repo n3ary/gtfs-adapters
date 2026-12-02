@@ -18,16 +18,11 @@
  * build.
  */
 
-import {
-  type GovernmentHoliday,
-  htmlToText,
-  parseDecisionYear,
-  parseGovernmentDecisionDates,
-  parseSearchResults,
-} from './parse.ts';
+import { htmlToText } from '../../lib/html.ts';
+import { USER_AGENT } from '../../lib/seed.ts';
+import { type GovernmentHoliday, parseDecisionYear, parseDocumentIds, parseGovernmentDecisionDates } from './parse.ts';
 
 const PORTAL = 'https://legislatie.just.ro';
-const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 
 /** How many search-result pages to walk. The yearly decisions are a handful. */
 const MAX_RESULT_PAGES = 4;
@@ -73,7 +68,7 @@ async function withRetry(fn: () => Promise<Response>): Promise<Response> {
 async function searchToken(fetchImpl: typeof fetch): Promise<string> {
   const res = await withRetry(() =>
     fetchImpl(`${PORTAL}/`, {
-      headers: { 'User-Agent': UA },
+      headers: { 'User-Agent': USER_AGENT },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }),
   );
@@ -110,6 +105,7 @@ export async function fetchGovernmentHolidays(
   const wanted = new Set(years);
   const out = new Map<number, YearDecision>();
   for (const year of wanted) out.set(year, { holidays: [], decision: null });
+  if (wanted.size === 0) return out;
 
   let candidates: string[];
   try {
@@ -120,7 +116,6 @@ export async function fetchGovernmentHolidays(
   }
 
   for (const id of candidates.slice(0, MAX_CANDIDATES)) {
-    if (out.size === 0) break;
     // Every wanted year has been found.
     if ([...wanted].every((year) => out.get(year)?.decision !== null)) break;
 
@@ -158,7 +153,7 @@ async function searchCandidates(fetchImpl: typeof fetch): Promise<string[]> {
     fetchImpl(`${PORTAL}/`, {
       method: 'POST',
       headers: {
-        'User-Agent': UA,
+        'User-Agent': USER_AGENT,
         'Content-Type': 'application/x-www-form-urlencoded',
         Referer: `${PORTAL}/`,
       },
@@ -166,10 +161,10 @@ async function searchCandidates(fetchImpl: typeof fetch): Promise<string[]> {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }),
   );
-  for (const hit of parseSearchResults(await res.text())) {
-    if (!seen.has(hit.id)) {
-      seen.add(hit.id);
-      ids.push(hit.id);
+  for (const id of parseDocumentIds(await res.text())) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
     }
   }
 
@@ -177,14 +172,13 @@ async function searchCandidates(fetchImpl: typeof fetch): Promise<string[]> {
     const url = `${PORTAL}/Public/RezultateCautare?page=${page}&titlu=zile+libere&tipdoc=2`;
     const pageRes = await withRetry(() =>
       fetchImpl(url, {
-        headers: { 'User-Agent': UA, Referer: `${PORTAL}/` },
+        headers: { 'User-Agent': USER_AGENT, Referer: `${PORTAL}/` },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }),
     );
-    const hits = parseSearchResults(await pageRes.text());
-    const fresh = hits.filter((h) => !seen.has(h.id));
+    const fresh = parseDocumentIds(await pageRes.text()).filter((id) => !seen.has(id));
     if (fresh.length === 0) break;
-    for (const hit of fresh) ids.push(hit.id);
+    for (const id of fresh) ids.push(id);
   }
 
   return ids;
@@ -195,7 +189,7 @@ async function fetchAct(fetchImpl: typeof fetch, id: string): Promise<string> {
   const url = `${PORTAL}/Public/DetaliiDocument/${id}?isFormaDeBaza=True&rep=True`;
   const res = await withRetry(() =>
     fetchImpl(url, {
-      headers: { 'User-Agent': UA, Referer: `${PORTAL}/` },
+      headers: { 'User-Agent': USER_AGENT, Referer: `${PORTAL}/` },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }),
   );

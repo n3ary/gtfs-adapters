@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeEntities, parseNewsIndex, parseNewsPagination } from '../src/sources/ctp-announcements/newsIndex.ts';
+import { parseNewsIndex, parseNewsPagination } from '../src/sources/ctp-announcements/newsIndex.ts';
 
 /**
  * Trimmed copy of CTP's real news-index markup.
@@ -95,6 +95,15 @@ describe('parseNewsIndex', () => {
     // The second article has no `small.date`, but it has its own timestamp.
     expect(items[1].published).toBe('20261118');
   });
+
+  it('decodes the entities a headline can carry', () => {
+    const html = INDEX_HTML.replace(
+      'data-title="Noua linie metropolitană M28"',
+      'data-title="Linia &amp;  &#39;M28&#39; &quot;test&quot;"',
+    );
+    const items = parseNewsIndex(html);
+    expect(items[1].title).toBe('Linia &  \'M28\' "test"');
+  });
 });
 
 describe('parseNewsPagination', () => {
@@ -104,15 +113,5 @@ describe('parseNewsPagination', () => {
 
   it('falls back to the default stride when the page has no links', () => {
     expect(parseNewsPagination('<div></div>')).toEqual({ stride: 6, lastStart: 0 });
-  });
-});
-
-describe('decodeEntities', () => {
-  it('decodes the entities a headline can carry', () => {
-    expect(decodeEntities('A &amp; B &quot;C&quot; &#39;D&#39;')).toBe('A & B "C" \'D\'');
-  });
-
-  it('leaves unknown entities alone', () => {
-    expect(decodeEntities('a &bogus; b')).toBe('a &bogus; b');
   });
 });

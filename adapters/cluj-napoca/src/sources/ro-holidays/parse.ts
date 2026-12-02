@@ -20,6 +20,7 @@
  */
 
 import { monthNumber } from '../../lib/dates.ts';
+import { htmlToText } from '../../lib/html.ts';
 
 /** A day in the decision, with the official name where the text gives one. */
 export interface GovernmentHoliday {
@@ -27,19 +28,6 @@ export interface GovernmentHoliday {
   date: string;
   /** The name of the day, when the decision names it. */
   name: string | null;
-}
-
-/** Strip tags, decode entities, collapse whitespace. */
-export function htmlToText(html: string): string {
-  const text = html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&[a-z]+;/gi, ' ')
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/[ \t\r\n]+/g, ' ');
-  return text;
 }
 
 /**
@@ -91,24 +79,18 @@ export function parseGovernmentDecisionDates(text: string): GovernmentHoliday[] 
 }
 
 /**
- * The document ids and publication dates of a search result page.
+ * The document ids on a search result page.
  *
- * The portal renders each hit as a link plus the act's number and its
- * publication date ("HG 2 10/01/2025").
+ * The portal renders each hit as a link to the act's detail page.
  */
-export function parseSearchResults(html: string): Array<{ id: string; published: string }> {
-  const out: Array<{ id: string; published: string }> = [];
+export function parseDocumentIds(html: string): string[] {
+  const ids: string[] = [];
   const seen = new Set<string>();
-  for (const match of html.matchAll(/\/Public\/DetaliiDocument\/(\d+)"[^>]*>(.{0,160}?)<\/a>/gs)) {
+  for (const match of html.matchAll(/\/Public\/DetaliiDocument\/(\d+)"/g)) {
     const id = match[1];
     if (seen.has(id)) continue;
     seen.add(id);
-    const label = match[2]
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const date = label.match(/(\d{2}\/\d{2}\/\d{4})/);
-    out.push({ id, published: date ? date[1] : '' });
+    ids.push(id);
   }
-  return out;
+  return ids;
 }

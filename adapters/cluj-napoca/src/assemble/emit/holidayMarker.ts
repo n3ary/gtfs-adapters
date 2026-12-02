@@ -27,15 +27,8 @@
 
 import type { HolidayMarkerRow } from '../derive/calendarDates.ts';
 
-/** The DDL the publisher creates for the `_holidays` table. */
-export const HOLIDAY_COLUMNS = [
-  ['date', 'TEXT NOT NULL'],
-  ['kind', 'TEXT NOT NULL'],
-  ['name', 'TEXT'],
-];
-
 /** The CSV header of `_holidays.txt`. */
-export const HOLIDAY_HEADER = 'date,kind,name';
+const HOLIDAY_HEADER = 'date,kind,name';
 
 /**
  * The `_holidays.txt` content.
