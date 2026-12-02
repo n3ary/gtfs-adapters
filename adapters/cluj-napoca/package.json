@@ -1,6 +1,6 @@
 {
   "name": "@n3ary/gtfs-adapter-cluj-napoca",
-  "version": "0.3.53",
+  "version": "0.3.56",
   "type": "module",
   "description": "Cluj-Napoca (CTP) GTFS adapter -- per-feed knowledge for the n3ary family. Reconciles Transitous seed + Tranzy.ai + CTP CSV into a clean GTFS zip, registers RT quirks with the generic gtfs-rt proxy. See https://github.com/n3ary/gtfs-adapters.",
   "license": "PolyForm-Noncommercial-1.0.0",
@@ -42,18 +42,18 @@
     "registry": "https://npm.pkg.github.com"
   },
   "dependencies": {
-    "@n3ary/gtfs-spec": "^0.7.0",
+    "@n3ary/gtfs-spec": "^0.7.5",
     "archiver": "^8.0.0",
-    "csv-stringify": "^6.8.1",
-    "gtfs-realtime-bindings": "^1.1.1"
+    "csv-stringify": "^6.9.0",
+    "gtfs-realtime-bindings": "^3.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "protobufjs": "^7.4.0",
-    "tsx": "^4.19.0",
-    "typescript": "^5.6.0",
-    "vite": "^8.1.6",
-    "vitest": "4.1.12"
+    "protobufjs": "^8.8.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
   },
   "keywords": [
     "gtfs",
