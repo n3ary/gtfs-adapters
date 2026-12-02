@@ -1,6 +1,6 @@
 // @ts-nocheck - full typing is a follow-up; this file was converted to .ts for tooling parity (tsc check, tsx run).
 /**
- * Romanian public holidays (zile legale) per Codul Muncii art. 139.
+ * Romanian public holidays.
  *
  * Why this exists: CTP publishes three timetables per line (`lv` = Mon-Fri,
  * `s` = Saturday, `d` = Sunday) and announces, a couple of days ahead, which
@@ -9,55 +9,55 @@
  * every legal holiday renders as a normal weekday and riders wait for buses
  * that are not running.
  *
- * Two kinds of date live here:
- *   - FIXED dates: same day every year (1 Jan, 6 Jan, 1 May, 25 Dec, ...).
- *   - MOVABLE dates: Orthodox Easter / Pentecost, computed with the Julian
- *     computus so the table never needs a yearly edit.
+ * WHERE THE DATES COME FROM
  *
- * The one-time additions from Law 52/2023 (24 January, 30 November) apply
- * for 2024-2027 only — see `ADDITIONAL_HOLIDAY_YEARS`.
+ * Two official sources, and neither of them is a list of dates written in this
+ * file:
+ *
+ *   1. THE STATUTE. Codul Muncii (Legea nr. 53/2003) art. 139(1) names the
+ *      public holidays Romania observes. The list is quoted below as the law
+ *      states it -- a month and a day, plus the movable feasts -- and the
+ *      dates are COMPUTED from it. That is why a date in the past is no
+ *      different from a date in the future: 2024's holidays come out of the
+ *      same rule as 2030's. Nothing here goes stale, and nothing has to be
+ *      edited each year.
+ *
+ *      Sources read while writing this:
+ *      - MMSS (Ministry of Labour), the republished Labour Code with art. 139
+ *        in full: https://mmuncii.ro/j33/images/Documente/MMSS/Legislatie/legea_53.pdf
+ *      - Legea nr. 52/2023 (the amendment that added 6 and 7 January), on the
+ *        official legislative portal: https://legislatie.just.ro/Public/DetaliiDocument/265498
+ *
+ *   2. THE GOVERNMENT'S YEARLY DECISION. Art. 139(4) lets the Government add
+ *      days ("zile libere") around the holidays for the budgetary sector, by
+ *      decision, until 15 January each year. That list changes every year, so
+ *      it is FETCHED from the official portal rather than written down here --
+ *      see `sources/ro-holidays/`.
  *
  * All dates are 'YYYYMMDD' strings, the format the rest of the adapter uses.
  */
 
+import { MONTH_NAMES } from './roHolidayMonths.ts';
+
 /**
- * Law 52/2023 added two extra one-time public holidays (24 January and
- * 30 November) on top of the art. 139 base list, valid for 2024-2027.
+ * Art. 139(1) of Codul Muncii: the public holidays Romania observes.
+ *
+ * Quoted from the law, not from a calendar: the fixed ones are a month and a
+ * day, the movable ones are computed from the Orthodox computus.
  */
-const ADDITIONAL_HOLIDAY_YEARS = new Set([2024, 2025, 2026, 2027]);
-
-/** Month-name -> number, for parsing the Romanian dates in CTP announcements. */
-export const MONTH_NAMES: Record<string, number> = {
-  ianuarie: 1,
-  februarie: 2,
-  martie: 3,
-  aprilie: 4,
-  mai: 5,
-  iunie: 6,
-  iulie: 7,
-  august: 8,
-  septembrie: 9,
-  octombrie: 10,
-  noiembrie: 11,
-  decembrie: 12,
-};
-
-const FIXED_HOLIDAYS: Array<[number, number]> = [
-  [1, 1], // Anul Nou
-  [1, 2], // a doua zi de Anul Nou
-  [1, 6], // Boboteaza
-  [1, 7], // Sfantul Ioan Botezatorul
-  [5, 1], // Ziua Muncii
-  [6, 1], // Ziua Copilului
-  [8, 15], // Adormirea Maicii Domnului
-  [12, 1], // Ziua Nationala
-  [12, 25], // Craciunul
-  [12, 26], // a doua zi de Craciun
-];
-
-const ADDITIONAL_HOLIDAYS: Array<[number, number]> = [
-  [1, 24], // Ziua Unirii Principatelor Romane
-  [11, 30], // Sfantul Andrei
+const STATUTORY_FIXED: Array<[number, number, string]> = [
+  [1, 1, 'Anul Nou'],
+  [1, 2, 'A doua zi de Anul Nou'],
+  [1, 6, 'Botezul Domnului (Boboteaza)'],
+  [1, 7, 'Soborul Sfântului Proroc Ioan Botezătorul'],
+  [1, 24, 'Ziua Unirii Principatelor Române'],
+  [5, 1, 'Ziua Muncii'],
+  [6, 1, 'Ziua Copilului'],
+  [8, 15, 'Adormirea Maicii Domnului'],
+  [11, 30, 'Sfântul Apostol Andrei'],
+  [12, 1, 'Ziua Națională a României'],
+  [12, 25, 'Crăciunul (prima zi)'],
+  [12, 26, 'Crăciunul (a doua zi)'],
 ];
 
 /**
@@ -127,36 +127,59 @@ export function yearOf(value: string): number {
   return Number(value.slice(0, 4));
 }
 
-/**
- * Every Romanian public holiday in `year`, as sorted 'YYYYMMDD' strings.
- *
- * 2026 -> 16 distinct dates, 2027 -> 17. 1 June is both "Ziua Copilului"
- * and "a doua zi de Rusalii", so it appears once.
- */
-export function romanianLegalHolidays(year: number): string[] {
-  const dates = new Set<string>();
+/** The calendar years a window spans. */
+export function yearsIn(startDate: string, endDate: string): number[] {
+  const out: number[] = [];
+  for (let year = yearOf(startDate); year <= yearOf(endDate); year += 1) out.push(year);
+  return out;
+}
 
-  const add = (month: number, day: number) => {
-    dates.add(`${year}${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}`);
+/**
+ * The public holidays of `year` that follow from the statute, with their
+ * official names.
+ *
+ * Computed, so it holds for every year -- including the ones already gone.
+ * 2026 gives 16 distinct dates (1 June is both Ziua Copilului and a doua zi
+ * de Rusalii), 2027 gives 17.
+ */
+export function statutoryHolidays(year: number): Map<string, string> {
+  const holidays = new Map<string, string>();
+
+  const add = (month: number, day: number, name: string) => {
+    const key = `${year}${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}`;
+    const existing = holidays.get(key);
+    // 1 June can be two things at once (Ziua Copilului + a doua zi de
+    // Rusalii). Keep both names rather than losing one.
+    holidays.set(key, existing ? `${existing}, ${name}` : name);
   };
 
-  for (const [month, day] of FIXED_HOLIDAYS) add(month, day);
-  if (ADDITIONAL_HOLIDAY_YEARS.has(year)) {
-    for (const [month, day] of ADDITIONAL_HOLIDAYS) add(month, day);
-  }
+  for (const [month, day, name] of STATUTORY_FIXED) add(month, day, name);
 
   const easter = orthodoxEaster(year);
   const easterDate = `${year}${String(easter.month).padStart(2, '0')}${String(easter.day).padStart(2, '0')}`;
-  dates.add(addDays(easterDate, -2)); // Vinerea Mare
-  dates.add(easterDate); // Pastea
-  dates.add(addDays(easterDate, 1)); // a doua zi de Paste
-  dates.add(addDays(easterDate, 49)); // Rusaliile
-  dates.add(addDays(easterDate, 50)); // a doua zi de Rusalii
+  add(easter.month, easter.day, 'Paștele');
+  add(...dateParts(addDays(easterDate, -2)), 'Vinerea Mare');
+  add(...dateParts(addDays(easterDate, 1)), 'A doua zi de Paște');
+  add(...dateParts(addDays(easterDate, 49)), 'Rusaliile');
+  add(...dateParts(addDays(easterDate, 50)), 'A doua zi de Rusalii');
 
-  return [...dates].sort();
+  return holidays;
 }
 
-/** Is `value` ('YYYYMMDD') a Romanian public holiday? */
-export function isLegalHoliday(value: string): boolean {
-  return romanianLegalHolidays(yearOf(value)).includes(value);
+/** Split a 'YYYYMMDD' date back into [month, day] for `add()`. */
+function dateParts(value: string): [number, number] {
+  return [Number(value.slice(4, 6)), Number(value.slice(6, 8))];
 }
+
+/** Is `value` ('YYYYMMDD') a public holiday under the statute? */
+export function isStatutoryHoliday(value: string): boolean {
+  return statutoryHolidays(yearOf(value)).has(value);
+}
+
+/**
+ * The official names of the months, for parsing Romanian dates.
+ *
+ * Exported from its own module so `sources/ro-holidays/` can use it without
+ * importing the whole derive layer.
+ */
+export { MONTH_NAMES };

@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addDays,
-  isLegalHoliday,
+  isStatutoryHoliday,
   orthodoxEaster,
-  romanianLegalHolidays,
+  statutoryHolidays,
   weekdayOf,
+  yearsIn,
 } from '../src/assemble/derive/legalHolidays.ts';
 
 describe('orthodoxEaster', () => {
@@ -25,50 +26,58 @@ describe('orthodoxEaster', () => {
   });
 });
 
-describe('romanianLegalHolidays', () => {
+describe('statutoryHolidays', () => {
   it('lists 16 distinct dates for 2026', () => {
-    const holidays = romanianLegalHolidays(2026);
-    expect(holidays).toHaveLength(16);
-    expect(holidays).toContain('20260101'); // Anul Nou
-    expect(holidays).toContain('20260102'); // a doua zi de Anul Nou
-    expect(holidays).toContain('20260106'); // Boboteaza
-    expect(holidays).toContain('20260107'); // Sfantul Ioan Botezatorul
-    expect(holidays).toContain('20260124'); // Ziua Unirii (2024-2027 only)
-    expect(holidays).toContain('20260410'); // Vinerea Mare
-    expect(holidays).toContain('20260412'); // Pastea
-    expect(holidays).toContain('20260413'); // a doua zi de Paste
-    expect(holidays).toContain('20260501'); // Ziua Muncii
-    expect(holidays).toContain('20260531'); // Rusaliile
-    expect(holidays).toContain('20260601'); // Ziua Copilului + a doua zi de Rusalii
-    expect(holidays).toContain('20260815'); // Adormirea Maicii Domnului
-    expect(holidays).toContain('20261130'); // Sfantul Andrei (2024-2027 only)
-    expect(holidays).toContain('20261201'); // Ziua Nationala
-    expect(holidays).toContain('20261225'); // Craciunul
-    expect(holidays).toContain('20261226');
+    const holidays = statutoryHolidays(2026);
+    expect(holidays.size).toBe(16);
+    expect([...holidays.keys()]).toContain('20260101'); // Anul Nou
+    expect([...holidays.keys()]).toContain('20260102'); // a doua zi de Anul Nou
+    expect([...holidays.keys()]).toContain('20260106'); // Boboteaza
+    expect([...holidays.keys()]).toContain('20260107'); // Sfantul Ioan Botezatorul
+    expect([...holidays.keys()]).toContain('20260124'); // Ziua Unirii Principatelor
+    expect([...holidays.keys()]).toContain('20260410'); // Vinerea Mare
+    expect([...holidays.keys()]).toContain('20260412'); // Pastea
+    expect([...holidays.keys()]).toContain('20260413'); // a doua zi de Paste
+    expect([...holidays.keys()]).toContain('20260501'); // Ziua Muncii
+    expect([...holidays.keys()]).toContain('20260531'); // Rusaliile
+    expect([...holidays.keys()]).toContain('20260601'); // Ziua Copilului + a doua zi de Rusalii
+    expect([...holidays.keys()]).toContain('20260815'); // Adormirea Maicii Domnului
+    expect([...holidays.keys()]).toContain('20261130'); // Sfantul Andrei
+    expect([...holidays.keys()]).toContain('20261201'); // Ziua Nationala
+    expect([...holidays.keys()]).toContain('20261225'); // Craciunul
+    expect([...holidays.keys()]).toContain('20261226');
   });
 
   it('lists 17 distinct dates for 2027', () => {
-    const holidays = romanianLegalHolidays(2027);
-    expect(holidays).toHaveLength(17);
-    expect(holidays).toContain('20270430'); // Vinerea Mare
-    expect(holidays).toContain('20270502'); // Pastea
-    expect(holidays).toContain('20270503'); // a doua zi de Paste
-    expect(holidays).toContain('20270620'); // Rusaliile
-    expect(holidays).toContain('20270621'); // a doua zi de Rusalii
-    expect(holidays).toContain('20271130');
-    expect(holidays).toContain('20271225');
-  });
-
-  it('drops the one-time additions outside 2024-2027', () => {
-    // 24 January and 30 November only exist as extra holidays for 2024-2027.
-    expect(romanianLegalHolidays(2028)).not.toContain('20280124');
-    expect(romanianLegalHolidays(2028)).not.toContain('20281130');
-    expect(romanianLegalHolidays(2027)).toContain('20271130');
+    const holidays = statutoryHolidays(2027);
+    expect(holidays.size).toBe(17);
+    expect([...holidays.keys()]).toContain('20270430'); // Vinerea Mare
+    expect([...holidays.keys()]).toContain('20270502'); // Pastea
+    expect([...holidays.keys()]).toContain('20270503'); // a doua zi de Paste
+    expect([...holidays.keys()]).toContain('20270620'); // Rusaliile
+    expect([...holidays.keys()]).toContain('20270621'); // a doua zi de Rusalii
+    expect([...holidays.keys()]).toContain('20271130');
+    expect([...holidays.keys()]).toContain('20271225');
   });
 
   it('keeps 1 June once even though it is two holidays', () => {
-    const holidays = romanianLegalHolidays(2026);
-    expect(holidays.filter((d) => d === '20260601')).toHaveLength(1);
+    const holidays = statutoryHolidays(2026);
+    expect(holidays.get('20260601')).toContain('Ziua Copilului');
+    expect(holidays.get('20260601')).toContain('Rusalii');
+  });
+
+  it('names the holidays', () => {
+    expect(statutoryHolidays(2026).get('20261130')).toBe('Sfântul Apostol Andrei');
+    expect(statutoryHolidays(2026).get('20261201')).toBe('Ziua Națională a României');
+    expect(statutoryHolidays(2026).get('20260124')).toBe('Ziua Unirii Principatelor Române');
+  });
+
+  it('computes the same holidays for a year in the past as for one ahead', () => {
+    // The whole point of deriving them from the statute: a date in the past
+    // is not special, and nothing in the source file goes stale.
+    expect(statutoryHolidays(2024).size).toBe(17);
+    expect([...statutoryHolidays(2024).keys()]).toContain('20240124');
+    expect([...statutoryHolidays(2030).keys()]).toContain('20300124');
   });
 });
 
@@ -86,10 +95,15 @@ describe('date helpers', () => {
     expect(weekdayOf('20261129')).toBe(0); // Sunday
   });
 
-  it('recognises legal holidays', () => {
-    expect(isLegalHoliday('20261130')).toBe(true);
-    expect(isLegalHoliday('20261201')).toBe(true);
-    expect(isLegalHoliday('20261202')).toBe(false);
-    expect(isLegalHoliday('20261128')).toBe(false);
+  it('lists the years a window spans', () => {
+    expect(yearsIn('20261130', '20270529')).toEqual([2026, 2027]);
+    expect(yearsIn('20260101', '20261231')).toEqual([2026]);
+  });
+
+  it('recognises statutory holidays', () => {
+    expect(isStatutoryHoliday('20261130')).toBe(true);
+    expect(isStatutoryHoliday('20261201')).toBe(true);
+    expect(isStatutoryHoliday('20261202')).toBe(false);
+    expect(isStatutoryHoliday('20261128')).toBe(false);
   });
 });
