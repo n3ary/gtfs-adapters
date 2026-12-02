@@ -180,7 +180,7 @@ describe('staticExtension', () => {
     expect(ext.columnExtensions).toEqual([{ table: 'networks', column: ['network_color', 'TEXT'] }]);
     // Both extension tables are registered (DDL-only, no rows here —
     // rows live in the tableExtensions.rows field).
-    expect(Object.keys(ext.tableExtensions ?? {}).sort()).toEqual(['_neary_config', '_route_tags']);
+    expect(Object.keys(ext.tableExtensions ?? {}).sort()).toEqual(['_holidays', '_neary_config', '_route_tags']);
     expect(ext.fillComputedColumns).toBeDefined();
 
     const db = runExtension(ext);
@@ -251,6 +251,33 @@ describe('staticExtension', () => {
       // 1:many invariant — R2 has 2 rows.
       const r2Count = db.prepare("SELECT COUNT(*) AS c FROM _route_tags WHERE route_id = 'R2'").get() as { c: number };
       expect(r2Count.c).toBe(2);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('writes the holiday marker rows into the _holidays table', async () => {
+    rmSync(WORK, { recursive: true, force: true });
+    buildSyntheticSqlite();
+    const ext = staticExtension({
+      holidays: [
+        { date: '20261130', kind: 'holiday', name: 'Sfântul Apostol Andrei' },
+        { date: '20260816', kind: 'special', name: '' },
+      ],
+    });
+    expect(ext.tableExtensions?._holidays?.rows?.length).toBe(2);
+
+    const db = runExtension(ext);
+    try {
+      const rows = db.prepare('SELECT date, kind, name FROM _holidays ORDER BY date').all() as Array<{
+        date: string;
+        kind: string;
+        name: string | null;
+      }>;
+      expect(rows).toEqual([
+        { date: '20260816', kind: 'special', name: null },
+        { date: '20261130', kind: 'holiday', name: 'Sfântul Apostol Andrei' },
+      ]);
     } finally {
       db.close();
     }

@@ -178,6 +178,23 @@ describe('reconcile', () => {
     expect(files['calendar.txt']).toMatch(/^D,/m);
   });
 
+  it('gives a day the Government granted off the Sunday timetable', async () => {
+    // The bridge days come from the yearly decision, which is fetched from
+    // the legislative portal at ingest time. Without them the feed says the
+    // weekday timetable runs on a day off and riders wait for buses that do
+    // not exist.
+    const { files } = await reconcile({
+      seed,
+      tranzy: null,
+      csv,
+      governmentDecisions: new Map([[2026, [{ date: '20260605', name: 'Ziua Copilului', source: 'HG 1.555/2022' }]]]),
+      options: { buildDate: new Date('2026-05-25'), calendarDays: 30 },
+    });
+    const lines = files['calendar_dates.txt']!.split('\n');
+    expect(lines).toContain('LV,20260605,2'); // the Friday timetable does not run
+    expect(lines).toContain('D,20260605,1'); // the Sunday one does
+  });
+
   it('drops phantom routes (Tranzy catalog entry but no trips anywhere) with a WARN', async () => {
     // Synthetic Tranzy response that lists route 999 ("Phantom") in /routes
     // but provides no /trips or /stop_times for it — mirrors the live
