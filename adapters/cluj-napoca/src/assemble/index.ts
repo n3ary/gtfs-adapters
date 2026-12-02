@@ -21,7 +21,9 @@ import { runDataQualityChecks } from './check/data-quality.ts';
 import { calendarToTxt, reconcileCalendar } from './derive/calendar.ts';
 import { calendarDatesToTxt, reconcileCalendarDates } from './derive/calendarDates.ts';
 import { frequenciesToTxt, reconcileFrequencies } from './derive/frequencies.ts';
+import { officialHolidaysForWindow } from './derive/officialHolidays.ts';
 import { seedPatternsByRouteDir, tranzyPatternsByRouteDir } from './derive/patterns.ts';
+import { buildHolidaysTxt } from './emit/holidayMarker.ts';
 import { buildNetworks, formatNetworkUsageSummary } from './emit/networks.ts';
 import { buildRouteTags, formatRouteTagsSummary } from './emit/routeTags.ts';
 import { reconcileTranzyFallback } from './emit/tranzy-fallback.ts';
@@ -60,6 +62,7 @@ export async function reconcile({
   tranzy,
   csv,
   announcements,
+  governmentDecisions,
   options = {},
 }: {
   seed: {
@@ -73,6 +76,7 @@ export async function reconcile({
   tranzy: { routes: any[]; stops: any[]; trips: any[]; shapes: any[]; stop_times: any[] } | null;
   csv: { byRouteService: Map<string, Map<string, any>>; warnings: string[] };
   announcements?: Map<string, 'LV' | 'S' | 'D'>;
+  governmentDecisions?: Map<number, Array<{ date: string; name: string | null; source: string }>>;
   options?: { calendarDays?: number; buildDate?: Date; timing?: object };
 }) {
   const warnings = [];
@@ -149,18 +153,26 @@ export async function reconcile({
   const calendarStart = calendarRows[0]?.start_date;
   const calendarEnd = calendarRows[0]?.end_date;
   let calendarDateRows = [];
+  let holidayMarkers = [];
   if (calendarStart && calendarEnd) {
+    // The public holidays the official sources list for this window: the
+    // statute (computed) plus the days the Government's yearly decision
+    // granted off (fetched at ingest time).
+    const officialHolidays = officialHolidaysForWindow(calendarStart, calendarEnd, governmentDecisions);
     const {
       rows: dateRows,
       changes: serviceChanges,
+      markers,
       warnings: dateWarnings,
     } = reconcileCalendarDates({
       serviceIds: calendarRows.map((r) => r.service_id),
       startDate: calendarStart,
       endDate: calendarEnd,
       announcements,
+      officialHolidays,
     });
     calendarDateRows = dateRows;
+    holidayMarkers = markers;
     warnings.push(...dateWarnings);
     if (serviceChanges.length > 0) {
       console.log(
@@ -290,6 +302,9 @@ export async function reconcile({
     'stop_times.txt': await stopTimesToTxt(allStopTimeRows),
     'calendar.txt': await calendarToTxt(calendarRows),
     'calendar_dates.txt': await calendarDatesToTxt(calendarDateRows),
+    // Producer extension -- the holiday marker. GTFS has no field for "this
+    // date is a public holiday called X", so the adapter publishes it.
+    '_holidays.txt': buildHolidaysTxt(holidayMarkers),
     'frequencies.txt': await frequenciesToTxt(frequencyRows),
     'networks.txt': networksTxt,
     'route_networks.txt': routeNetworksTxt,
@@ -319,6 +334,7 @@ export async function reconcile({
     stopTimes: allStopTimeRows.length,
     frequencyAnchors: frequencyRows.length,
     calendarServices: calendarRows.length,
+    holidayMarkers: holidayMarkers.length,
     networks: networkUsage.size,
     tripDiagnostics,
   };

@@ -13,18 +13,24 @@
  * pair (remove the weekday pattern, add the announced one) only for the dates
  * where the two actually differ — an ordinary day produces no rows at all.
  *
- * This is the standard GTFS mechanism, so every consumer that reads
+ * It is the standard GTFS mechanism, so every consumer that reads
  * `calendar.txt` (the app included) picks the exception up for free.
+ *
+ * The second output is the holiday MARKER: the dates that are public
+ * holidays, with their official names. GTFS has no field for that, so it
+ * travels as a producer extension (`_holidays.txt`) — see
+ * `../emit/holidayMarker.ts`.
  */
 
 import { CalendarDateRowSchema, serializeRows } from '@n3ary/gtfs-spec/spec';
 
 import { info, warnMsg } from '../../lib/log-severity.ts';
 import {
-  indexOverrides,
+  type OfficialHoliday,
   type ProgramOverride,
   resolveProgram,
   type ServiceProgram,
+  validateAnnouncements,
   weekdayProgram,
 } from './serviceCalendar.ts';
 
@@ -38,39 +44,78 @@ export interface ServiceChange {
   source: string;
 }
 
+/** One row of the holiday marker. */
+export interface HolidayMarkerRow {
+  /** 'YYYYMMDD' */
+  date: string;
+  /** 'holiday' for an official public holiday, 'special' for an operator day. */
+  kind: 'holiday' | 'special';
+  /** The official name, where there is one. */
+  name: string | null;
+}
+
 export interface CalendarDatesResult {
   rows: Array<{ service_id: string; date: string; exception_type: string }>;
   changes: ServiceChange[];
+  /** The dates to mark as holidays, for `_holidays.txt`. */
+  markers: HolidayMarkerRow[];
   warnings: Array<{ severity: string; message: string }>;
 }
 
 /**
  * Build the `calendar_dates.txt` rows for a calendar window.
  *
- * @param serviceIds     service_ids present in `calendar.txt` — a service we
- *                        have no trips for cannot be added or removed
- * @param startDate      'YYYYMMDD', inclusive
- * @param endDate        'YYYYMMDD', inclusive
- * @param announcements  date -> program, from CTP's announcements
- * @param overrides      date -> override
+ * @param serviceIds       service_ids present in `calendar.txt` — a service we
+ *                          have no trips for cannot be added or removed
+ * @param startDate        'YYYYMMDD', inclusive
+ * @param endDate          'YYYYMMDD', inclusive
+ * @param announcements    date -> program, from CTP's announcements
+ * @param officialHolidays date -> holiday, from the official sources
  */
 export function reconcileCalendarDates({
   serviceIds,
   startDate,
   endDate,
   announcements = new Map(),
-  overrides = indexOverrides(),
+  officialHolidays = new Map(),
 }: {
   serviceIds: Set<string> | string[];
   startDate: string;
   endDate: string;
   announcements?: Map<string, ServiceProgram>;
-  overrides?: Map<string, ProgramOverride>;
+  officialHolidays?: Map<string, OfficialHoliday>;
 }): CalendarDatesResult {
   const have = serviceIds instanceof Set ? serviceIds : new Set(serviceIds);
   const rows: CalendarDatesResult['rows'] = [];
   const changes: ServiceChange[] = [];
   const warnings: CalendarDatesResult['warnings'] = [];
+  const markerDates = new Map<string, HolidayMarkerRow>();
+
+  // The days CTP announces get checked against the official list, so a day
+  // that is not a public holiday -- and a day the operator treats differently
+  // from the rule -- shows up in the build log.
+  for (const check of validateAnnouncements(announcements, officialHolidays)) {
+    if (check.issue === 'not-a-public-holiday') {
+      warnings.push(
+        warnMsg(
+          `calendar_dates: ${check.date} runs the "${check.program}" programme instead of the "${check.rule}" one but is not a public holiday`,
+        ),
+      );
+      markerDates.set(check.date, { date: check.date, kind: 'special', name: null });
+    } else {
+      warnings.push(
+        info(
+          `calendar_dates: ${check.date} is a public holiday (${check.holiday?.name ?? 'unnamed'}) and CTP runs the "${check.program}" programme instead of the "${check.rule}" one`,
+        ),
+      );
+    }
+  }
+
+  // Every public holiday in the window is marked, even when the ordinary
+  // week already covers it (a holiday that falls on a Sunday still is one).
+  for (const [date, holiday] of officialHolidays) {
+    markerDates.set(date, { date, kind: 'holiday', name: holiday.name });
+  }
 
   // Walk the window day by day. The window is at most ~180 days, so a simple
   // loop over UTC dates is plenty.
@@ -79,7 +124,7 @@ export function reconcileCalendarDates({
   while (cursor <= endDate && guard < 1000) {
     guard += 1;
     const base = weekdayProgram(cursor);
-    const { program: target, source } = resolveProgram(cursor, announcements, overrides);
+    const { program: target, source } = resolveProgram(cursor, announcements, officialHolidays);
 
     if (target !== base) {
       const baseKnown = have.has(base);
@@ -136,7 +181,12 @@ export function reconcileCalendarDates({
     );
   }
 
-  return { rows, changes, warnings };
+  return {
+    rows,
+    changes,
+    markers: [...markerDates.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    warnings,
+  };
 }
 
 /**
