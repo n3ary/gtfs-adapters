@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { csvColumnsSwapped } from '../src/assemble/emit/trips.ts';
 import { reconcile } from '../src/assemble/index.ts';
 import { parseCtpCsv } from '../src/sources/ctp-csv/index.ts';
 import { fixtures } from './fixtures/index.ts';
@@ -529,6 +530,153 @@ out_stop_name,"B"
     // trips and break downstream consumers that key on trip_id).
     const tripAt6 = tripLines.find((l) => l.startsWith('888_0_LV_0_0600,'));
     expect(tripAt6).toBeDefined();
+  });
+
+  it('feeds each CSV column to the direction its origin starts, even when columns are reversed', async () => {
+    // Route 57 shape: both terminals sit in both patterns (one as
+    // origin, one as destination). CTP lists the Cart. Zorilor
+    // departures in col 0, but catalog dir 0 starts at Piata Garii.
+    const tranzy = {
+      routes: [{ route_id: '777', route_short_name: '77', route_long_name: 'X - Y', route_type: 3 }],
+      stops: [],
+      trips: [
+        { trip_id: 't-777-0', route_id: '777', direction_id: 0, trip_headsign: 'Cart. Zorilor' },
+        { trip_id: 't-777-1', route_id: '777', direction_id: 1, trip_headsign: 'Piata Garii' },
+      ],
+      stop_times: [
+        { trip_id: 't-777-0', stop_id: 'A', stop_sequence: 0 },
+        { trip_id: 't-777-0', stop_id: 'B', stop_sequence: 1 },
+        { trip_id: 't-777-0', stop_id: 'C', stop_sequence: 2 },
+        { trip_id: 't-777-1', stop_id: 'C', stop_sequence: 0 },
+        { trip_id: 't-777-1', stop_id: 'B', stop_sequence: 1 },
+        { trip_id: 't-777-1', stop_id: 'A', stop_sequence: 2 },
+      ],
+      shapes: [],
+      calendar: [],
+    };
+    const csvBody = `route_long_name,"Cart. Zorilor - Piata Garii"
+service_name,"Luni - Vineri"
+service_start,"01.06.2026"
+in_stop_name,"Cart. Zorilor"
+out_stop_name,"Piata Garii"
+06:05,06:40
+07:05,07:40
+`;
+    const csvReversed = {
+      byRouteService: new Map([['77', new Map([['LV', parseCtpCsv(csvBody)]])]]),
+      warnings: [],
+    };
+    const { files } = await reconcile({
+      seed: buildFixtureSeedMemory(),
+      tranzy,
+      csv: csvReversed,
+      options: { buildDate: new Date('2026-06-29') },
+    });
+
+    const tripIds = files['trips.txt']
+      .split('\n')
+      .slice(1)
+      .map((l) => l.split(',')[0])
+      .filter((id) => id.startsWith('777_'));
+    // Col 1 (Piata Garii origin) → dir 0; col 0 (Cart. Zorilor origin) → dir 1.
+    expect(tripIds.sort()).toEqual(['777_0_LV_0_0640', '777_0_LV_1_0740', '777_1_LV_0_0605', '777_1_LV_1_0705']);
+
+    const firstStop = (tripId) => {
+      const rows = files['stop_times.txt']
+        .split('\n')
+        .slice(1)
+        .filter((l) => l.split(',')[0] === tripId)
+        .map((l) => l.split(','));
+      rows.sort((a, b) => Number(a[4]) - Number(b[4]));
+      return { stopId: rows[0][3], departure: rows[0][2] };
+    };
+    expect(firstStop('777_1_LV_0_0605')).toEqual({ stopId: 'C', departure: '06:05:00' });
+    expect(firstStop('777_0_LV_0_0640')).toEqual({ stopId: 'A', departure: '06:40:00' });
+
+    // Long name follows the dir 0 → dir 1 convention.
+    const r777 = files['routes.txt'].split('\n').find((l) => l.startsWith('777,'));
+    expect(r777).toContain('Piata Garii - Cart. Zorilor');
+  });
+
+  it('orients each service day by its own CSV labels', async () => {
+    // Route 20 shape: CTP's labels differ per service day, so one
+    // day's columns can match the catalog while another day's are
+    // reversed.
+    const tranzy = {
+      routes: [{ route_id: '666', route_short_name: '66', route_long_name: 'X - Y', route_type: 3 }],
+      stops: [],
+      trips: [
+        { trip_id: 't-666-0', route_id: '666', direction_id: 0, trip_headsign: 'Cart. Zorilor' },
+        { trip_id: 't-666-1', route_id: '666', direction_id: 1, trip_headsign: 'Piata Garii' },
+      ],
+      stop_times: [
+        { trip_id: 't-666-0', stop_id: 'A', stop_sequence: 0 },
+        { trip_id: 't-666-0', stop_id: 'C', stop_sequence: 1 },
+        { trip_id: 't-666-1', stop_id: 'C', stop_sequence: 0 },
+        { trip_id: 't-666-1', stop_id: 'A', stop_sequence: 1 },
+      ],
+      shapes: [],
+      calendar: [],
+    };
+    const csvFor = (inStop, outStop) => `route_long_name,"X - Y"
+service_name,"x"
+service_start,"01.06.2026"
+in_stop_name,"${inStop}"
+out_stop_name,"${outStop}"
+06:05,06:40
+`;
+    const csvByDay = {
+      byRouteService: new Map([
+        [
+          '66',
+          new Map([
+            ['LV', parseCtpCsv(csvFor('Piata Garii', 'Cart. Zorilor'))],
+            ['S', parseCtpCsv(csvFor('Cart. Zorilor', 'Piata Garii'))],
+          ]),
+        ],
+      ]),
+      warnings: [],
+    };
+    const { files } = await reconcile({
+      seed: buildFixtureSeedMemory(),
+      tranzy,
+      csv: csvByDay,
+      options: { buildDate: new Date('2026-06-29') },
+    });
+
+    const tripIds = files['trips.txt']
+      .split('\n')
+      .slice(1)
+      .map((l) => l.split(',')[0])
+      .filter((id) => id.startsWith('666_'));
+    // LV labels match the catalog: col 0 (06:05) stays on dir 0.
+    // S labels are reversed: col 0 (06:05) moves to dir 1.
+    expect(tripIds.sort()).toEqual(['666_0_LV_0_0605', '666_0_S_0_0640', '666_1_LV_0_0640', '666_1_S_0_0605']);
+  });
+});
+
+describe('csvColumnsSwapped', () => {
+  const stops = (...names) => names.map((name) => ({ name }));
+  const jiuluiToAlverna = stops('Jiului', 'Dunarii Nord', 'Malinului Vest', 'Alverna Vest', 'Disp. Alverna');
+  const alvernaToJiului = stops('Disp. Alverna', 'Alverna Est', 'Malinului Est', 'Dunarii Sud', 'Jiului');
+
+  it('swaps when each column origin starts the other catalog direction', () => {
+    expect(csvColumnsSwapped('Alverna', 'Jiului', jiuluiToAlverna, alvernaToJiului)).toBe(true);
+  });
+
+  it('keeps columns when they already match the catalog', () => {
+    expect(csvColumnsSwapped('Jiului', 'Alverna', jiuluiToAlverna, alvernaToJiului)).toBe(false);
+  });
+
+  it('keeps columns when an origin sits just past the catalog start', () => {
+    const dir0 = stops('Disp. Bucium', 'Calea Floresti', 'Piata Garii');
+    const dir1 = stops('Piata Garii', 'Calea Floresti', 'Disp. Bucium');
+    expect(csvColumnsSwapped('Calea Floresti', 'Piata Garii', dir0, dir1)).toBe(false);
+  });
+
+  it('keeps columns when a direction has no pattern or nothing matches', () => {
+    expect(csvColumnsSwapped('Alverna', 'Jiului', jiuluiToAlverna, null)).toBe(false);
+    expect(csvColumnsSwapped('Foo', 'Bar', jiuluiToAlverna, alvernaToJiului)).toBe(false);
   });
 });
 

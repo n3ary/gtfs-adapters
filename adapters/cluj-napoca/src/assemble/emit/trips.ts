@@ -97,15 +97,18 @@ export function reconcileTripsAndStopTimes(input) {
     }
     const routeId = routeRow.route_id;
 
-    // Headers (in/out_stop_name) are per-route, not per-service-day —
-    // every CSV for the same route publishes the same two stop labels.
-    // Pick the first non-empty CSV for the origin-validation pass so
-    // we don't emit the warning once per service day (LV+S+D would
-    // otherwise triple-print the same mismatch).
+    // The origin-validation pass below runs once per route, on the
+    // first non-empty CSV, so the build log doesn't triple-print the
+    // same mismatch for LV+S+D. Column orientation is NOT taken from
+    // it: CTP's labels can differ per service day (route 20: "Opera"
+    // on LV, "Posada" on S/D), so each day's columns are oriented by
+    // that day's own labels.
     let headersCsv = null;
-    for (const csv of byService.values()) {
+    let headersServiceId = null;
+    for (const [serviceId, csv] of byService.entries()) {
       if (csv) {
         headersCsv = csv;
+        headersServiceId = serviceId;
         break;
       }
     }
@@ -116,9 +119,13 @@ export function reconcileTripsAndStopTimes(input) {
     // `plan[dir]` is null when the route has no pattern for that dir
     // (warnings are already emitted).
     //
-    // Origin-validation tier (per CTP CSV convention):
-    //   - in_stop_name  = origin of col 0 buses  = first stop of dir 0
-    //   - out_stop_name = origin of col 1 buses  = first stop of dir 1
+    // CTP CSV convention: in_stop_name = origin of col 0 buses,
+    // out_stop_name = origin of col 1 buses. Which catalog direction
+    // each column feeds is decided by `csvColumnsSwapped` (below), not
+    // by column index: CTP's column order doesn't follow the catalog's
+    // direction_id. Once decided, `inLabel` always names the origin of
+    // the column feeding dir 0, so the tiers below compare like with
+    // like.
     //
     // Tiers (best → worst, same-direction match):
     //   1. exact-both : both directions exactly match. Silent.
@@ -136,37 +143,11 @@ export function reconcileTripsAndStopTimes(input) {
     //                   trip times), but skip CSV labels as headsign
     //                   fallback since we can't trust them.
     //
-    // Cross-direction tier (only triggered when same-direction tiers
-    // 1-4 fail):
-    //   5b. swap-detected : CSV's column-to-direction mapping is FLIPPED
-    //                     relative to the catalog. CSV col 0 ("in_stop")
-    //                     actually contains the origin of CATALOG dir 1
-    //                     buses, and CSV col 1 ("out_stop") actually
-    //                     contains the origin of CATALOG dir 0 buses.
-    //
-    //                     When detected, we emit trips with FLIPPED
-    //                     direction_id (csv col 0 → physical dir 1, csv
-    //                     col 1 → physical dir 0) so that each trip's
-    //                     first stop in its pattern matches the CSV's
-    //                     published origin label. The side-channel
-    //                     warning carries `directionReversed: true` in
-    //                     its meta so downstream consumers can flag the
-    //                     route as having a non-canonical direction
-    //                     mapping.
-    //
-    //                     Sub-tiers:
-    //                       - swap-exact-both : both cross-pairs exact
-    //                         (info — fully resolved)
-    //                       - swap-fuzzy-both : both cross-pairs fuzzy
-    //                         (warn — names differ in spelling)
-    //                       - swap-partial    : one cross-pair exact,
-    //                         the other fuzzy or no-match (warn)
-    //
     // The tier is per-(route, dir) but we emit ONE summary warning
     // per route (not per service-day × per direction) so the build
     // log stays readable.
-    const inLabel = headersCsv.inStopName;
-    const outLabel = headersCsv.outStopName;
+    let inLabel = headersCsv.inStopName;
+    let outLabel = headersCsv.outStopName;
     const dir0FirstStop = null; // will be filled when plan[0] resolves
     const dir1FirstStop = null;
     /** @type {Map<number, any>} */
@@ -233,6 +214,39 @@ export function reconcileTripsAndStopTimes(input) {
         plans.set(dir, { pattern: null, orderedStops: null, csvOriginTrustable: false, headsign: null });
         continue;
       }
+      const shape = (pattern.shapeId && input.shapesById.get(pattern.shapeId)) || [];
+      plans.set(dir, { pattern, orderedStops, shape });
+    }
+
+    const plan0 = plans.get(0);
+    const plan1 = plans.get(1);
+    /** @type {Map<string, boolean>} */
+    const swappedByService = new Map();
+    for (const [serviceId, csv] of byService.entries()) {
+      if (!csv) continue;
+      swappedByService.set(
+        serviceId,
+        csvColumnsSwapped(csv.inStopName, csv.outStopName, plan0?.orderedStops, plan1?.orderedStops),
+      );
+    }
+    const swappedServices = [...swappedByService].filter(([, swapped]) => swapped).map(([serviceId]) => serviceId);
+    if (swappedServices.length > 0) {
+      localWarnings.push(
+        info(
+          `CSV columns reversed for route_short_name "${routeShortName}" on ${swappedServices.join(', ')}: ` +
+            `each column's origin label starts the other catalog direction ` +
+            `(dir 0 starts "${plan0.orderedStops[0].name}", dir 1 starts "${plan1.orderedStops[0].name}"). ` +
+            `Col 0 times emitted on dir 1, col 1 times on dir 0 for those service days.`,
+          { route: routeShortName, directionReversed: true, services: swappedServices },
+        ),
+      );
+    }
+    if (swappedByService.get(headersServiceId)) [inLabel, outLabel] = [outLabel, inLabel];
+
+    for (const dir of [0, 1]) {
+      const plan = plans.get(dir);
+      if (!plan?.orderedStops) continue;
+      const { pattern, orderedStops } = plan;
       const csvOriginName = dir === 0 ? inLabel : outLabel;
       // Traverse the FULL pattern (not just position 0) for the match.
       // Returns { position, exact, fuzzy, stopName } or null when no
@@ -257,38 +271,7 @@ export function reconcileTripsAndStopTimes(input) {
       const csvHeadsign = dir === 0 ? outLabel : inLabel;
       const headsign =
         pattern.headsign || (csvOriginTrustable ? csvHeadsign : null) || routeRow.route_long_name || routeShortName;
-      const shape = (pattern.shapeId && input.shapesById.get(pattern.shapeId)) || [];
-      plans.set(dir, { pattern, orderedStops, csvOriginTrustable, headsign, shape });
-    }
-
-    // Cross-direction (swap) detection — only meaningful when BOTH dirs
-    // resolved a pattern (otherwise we have nothing to compare). Try
-    // matching CSV col 0 against catalog dir 1 origin, and CSV col 1
-    // against catalog dir 0 origin. If that pairing fits better than the
-    // same-direction pairing, the operator's CSV columns are flipped
-    // relative to the catalog.
-    const plan0 = plans.get(0);
-    const plan1 = plans.get(1);
-    // Side-channel flag — when true, the trip emission loop below flips
-    // which CSV column feeds which physical direction. Default false;
-    // set to true only when tier 5 swap detection fires.
-    let directionReversed = false;
-    const swapCandidate = !!(plan0 && plan0.orderedStops && plan1 && plan1.orderedStops);
-    /** @type {{swap0Exact: boolean, swap1Exact: boolean, swap0Fuzzy: boolean, swap1Fuzzy: boolean} | null} */
-    let swapTest = null;
-    if (swapCandidate) {
-      // CSV col 0 ↔ catalog dir 1 — traverse the FULL dir 1 pattern.
-      const swap0Match = findLabelInPattern(inLabel, plan1.orderedStops);
-      // CSV col 1 ↔ catalog dir 0 — traverse the FULL dir 0 pattern.
-      const swap1Match = findLabelInPattern(outLabel, plan0.orderedStops);
-      swapTest = {
-        swap0Exact: !!swap0Match?.exact,
-        swap1Exact: !!swap1Match?.exact,
-        swap0Fuzzy: !!swap0Match?.fuzzy,
-        swap1Fuzzy: !!swap1Match?.fuzzy,
-        swap0Position: swap0Match?.position ?? null,
-        swap1Position: swap1Match?.position ?? null,
-      };
+      Object.assign(plan, { csvOriginTrustable, headsign });
     }
 
     // Bucket the route by how many of its directions lack a pattern,
@@ -397,73 +380,6 @@ export function reconcileTripsAndStopTimes(input) {
             `dir=${noMatchDir} doesn't match: catalog="${noMatchCat.name}" (from ${noMatchCat.source}) vs csv="${noMatchLabel}". ` +
             `Trusting column convention; headsign for the unmatched direction falls back to route_long_name.`,
         );
-      } else if (swapTest) {
-        // Tier 5: same-direction matching all failed, but cross-direction
-        // (swap) matching works. The CSV's col 0/col 1 labels are
-        // flipped relative to the catalog. Emit trips with FLIPPED
-        // direction_id so each trip's first stop matches the CSV's
-        // published origin label.
-        directionReversed = true;
-        const s = swapTest;
-        const swap0Exact = s.swap0Exact,
-          swap1Exact = s.swap1Exact;
-        const swap0Fuzzy = s.swap0Fuzzy,
-          swap1Fuzzy = s.swap1Fuzzy;
-        const swapBothExact = swap0Exact && swap1Exact;
-        const swapBothFuzzy = swap0Fuzzy && swap1Fuzzy;
-        const swapAnyExact = swap0Exact || swap1Exact;
-        const swapAnyFuzzy = swap0Fuzzy || swap1Fuzzy;
-        const swapMeta = { route: routeShortName, directionReversed: true };
-        if (swapBothExact) {
-          tier = 'swap-exact-both';
-          tierMatched = true;
-          summary = info(
-            `CSV direction reversed for route_short_name "${routeShortName}": ` +
-              `csv col 0 origin "${inLabel}" matches catalog dir 1 origin "${cat1.name}" (from ${cat1.source}); ` +
-              `csv col 1 origin "${outLabel}" matches catalog dir 0 origin "${cat0.name}" (from ${cat0.source}). ` +
-              `CSV column-to-direction mapping is flipped relative to the catalog; trips emitted with direction_id swapped.`,
-            swapMeta,
-          );
-        } else if (swapBothFuzzy) {
-          tier = 'swap-fuzzy-both';
-          tierMatched = true;
-          // INFO: trips emitted with the correct physical direction via
-          // the swap. The fuzzy match means the operator's spelling differs
-          // (e.g. "Alverna" vs "Disp. Alverna") but the swap itself is
-          // unambiguous — both cross-pairs matched. Cosmetic difference,
-          // not data loss.
-          summary = info(
-            `CSV direction reversed (fuzzy) for route_short_name "${routeShortName}": ` +
-              `csv col 0 origin "${inLabel}" ≈ catalog dir 1 origin "${cat1.name}" (from ${cat1.source}); ` +
-              `csv col 1 origin "${outLabel}" ≈ catalog dir 0 origin "${cat0.name}" (from ${cat0.source}). ` +
-              `Names differ in precision/spelling; CSV column-to-direction mapping is flipped relative to the catalog.`,
-            swapMeta,
-          );
-        } else if (swapAnyExact || swapAnyFuzzy) {
-          // Tier 5 partial — only one cross-pair matched. Still better
-          // than no-match (which gives us nothing) so we use the swap
-          // and warn loudly about the asymmetry.
-          tier = 'swap-partial';
-          tierMatched = true;
-          const exactDir = swap0Exact ? 0 : swap1Exact ? 1 : null;
-          const noMatchDir = exactDir === 0 ? 1 : 0;
-          summary = warnMsg(
-            `CSV direction reversed (partial) for route_short_name "${routeShortName}": ` +
-              (exactDir === 0
-                ? `csv col 0 origin "${inLabel}" matches catalog dir 1 origin "${cat1.name}" (from ${cat1.source}); `
-                : `csv col 1 origin "${outLabel}" matches catalog dir 0 origin "${cat0.name}" (from ${cat0.source}); `) +
-              (exactDir === 0
-                ? `csv col 1 origin "${outLabel}" does NOT match catalog dir 0 origin "${cat0.name}" (from ${cat0.source}). `
-                : `csv col 0 origin "${inLabel}" does NOT match catalog dir 1 origin "${cat1.name}" (from ${cat1.source}). `) +
-              `Asymmetric — assuming operator swapped the columns but one terminal is renamed/missing. ` +
-              `Headsign for the unmatched direction falls back to catalog.`,
-            swapMeta,
-          );
-        } else {
-          // swapTest was non-null but every cross-pair failed to match.
-          // Fall through to no-match below by unsetting directionReversed.
-          directionReversed = false;
-        }
       }
       if (!tierMatched) {
         tier = 'no-match';
@@ -527,7 +443,7 @@ export function reconcileTripsAndStopTimes(input) {
         );
       }
       // After all tier resolution (exact-both, exact-one, fuzzy-*,
-      // swap-*, no-match): always rewrite `route_long_name` from CSV
+      // no-match): always rewrite `route_long_name` from CSV
       // in/out when BOTH labels are present. The CSV is the operator's
       // authoritative source for terminal labels — Tranzy's catalog
       // field is often stale (route 19: Tranzy says "P-ta M. Viteazul -
@@ -536,25 +452,18 @@ export function reconcileTripsAndStopTimes(input) {
       // confuse riders. CSV labels reflect what the operator publishes
       // in their timetable headers.
       //
-      // Direction order follows CTP's column convention (col 0 = origin
-      // of dir 0 buses = start; col 1 = origin of dir 1 buses = end).
-      // Tranzy's direction_id mapping is authoritative (dir 0 vs dir 1
-      // stays Tranzy's contract for downstream consumers — including
-      // the GTFS-RT feed, which keys on Tranzy's ids). When a swap is
-      // detected (CSV col 0 actually matches catalog dir 1's first
-      // stop), reverse the label order so the output still describes
-      // the line in the dir 0 → dir 1 convention.
+      // Labels are already oriented to the catalog (inLabel = origin
+      // of dir 0), so the name reads in the dir 0 → dir 1 convention.
       //
       // No tier filter — fire for any CSV (including no-match cases
       // where neither Tranzy nor Transitous's pattern contains the CSV
       // terminals, e.g. route 19, route 42). For those, the CSV is the
-      // only authoritative source and the swap-detection fallback to
-      // "no swap" is the CTP convention. No symmetry check either —
+      // only authoritative source. No symmetry check either —
       // CSV priority means trusting the operator's labels even when the
       // catalog has 4 distinct terminal names (the route 30 hypothetical
       // where dir 0 and dir 1 patterns don't connect).
       if (inLabel && outLabel) {
-        const rewritten = directionReversed ? `${outLabel} - ${inLabel}` : `${inLabel} - ${outLabel}`;
+        const rewritten = `${inLabel} - ${outLabel}`;
         if (routeRow.route_long_name !== rewritten) {
           routeRow.route_long_name = rewritten;
           rewrittenLongNames++;
@@ -563,21 +472,14 @@ export function reconcileTripsAndStopTimes(input) {
       if (summary) localWarnings.push(summary);
     }
 
-    // Tier 5's `directionReversed` flag is INFORMATIONAL ONLY — it
-    // carries the warning through the side-channel meta field but does
-    // NOT change trip emission. Direction_id in trips.txt is always
-    // the catalog (Tranzy) value: dir 0 trips use the catalog's dir 0
-    // pattern, dir 1 trips use the catalog's dir 1 pattern. Even when
-    // the operator's CSV columns are reversed relative to the catalog
-    // (which tier 5 flags), we keep Tranzy's direction_id mapping for
-    // downstream stability — consumers depend on Tranzy's id↔direction
-    // contract. The CSV times are mapped by column index (col 0 → dir 0,
-    // col 1 → dir 1); headsign still falls back to the catalog when
-    // the CSV origin labels don't match.
+    // direction_id is always the catalog (Tranzy) value — the GTFS-RT
+    // feed keys on it. Only which CSV column feeds each direction
+    // depends on that service day's orientation.
     for (const [serviceId, csv] of byService.entries()) {
+      const columnsSwapped = swappedByService.get(serviceId) ?? false;
       const dirs = [
-        { dir: 0, departures: csv.departures.dir0 },
-        { dir: 1, departures: csv.departures.dir1 },
+        { dir: 0, departures: columnsSwapped ? csv.departures.dir1 : csv.departures.dir0 },
+        { dir: 1, departures: columnsSwapped ? csv.departures.dir0 : csv.departures.dir1 },
       ];
       for (const { dir, departures } of dirs) {
         if (!departures || departures.length === 0) continue;
@@ -908,6 +810,31 @@ function findLabelInPattern(label, pattern) {
     }
   }
   return null;
+}
+
+/**
+ * Whether CSV col 0 feeds catalog dir 1 (and col 1 feeds dir 0).
+ *
+ * Each column's origin label is looked up in both patterns; a column
+ * belongs to the direction where its origin sits earliest. Presence
+ * alone can't decide it: on a two-terminal line both labels occur in
+ * both patterns, one as origin and one as destination.
+ *
+ * @param {string} col0Origin
+ * @param {string} col1Origin
+ * @param {Array<{name: string}> | null | undefined} dir0Stops
+ * @param {Array<{name: string}> | null | undefined} dir1Stops
+ */
+export function csvColumnsSwapped(col0Origin, col1Origin, dir0Stops, dir1Stops) {
+  if (!dir0Stops?.length || !dir1Stops?.length) return false;
+  // 0 = origin, approaching 1 = end of the pattern, 1 = absent.
+  const rank = (label, stops) => {
+    const m = findLabelInPattern(label, stops);
+    return m ? m.position / stops.length : 1;
+  };
+  const asIs = rank(col0Origin, dir0Stops) + rank(col1Origin, dir1Stops);
+  const swapped = rank(col0Origin, dir1Stops) + rank(col1Origin, dir0Stops);
+  return swapped < asIs;
 }
 
 function formatGtfsTime(seconds) {
