@@ -63,9 +63,9 @@ out_stop_name,"Marasti"
 | 0 | `route_long_name` | The route's full name. Quoted, may contain commas. Used as a fallback for `trip_headsign` when the seed's headsign is empty. |
 | 1 | `service_name` | Romanian human label for the service day: "Luni - Vineri" / "Sâmbătă" / "Duminică" / "Zilnic". Currently informational only — the `service_id` is derived from the URL key, not from this label. |
 | 2 | `service_start` | The first day the service is valid, in `DD.MM.YYYY` format. Currently **not parsed** — we use the build date for the calendar window instead. |
-| 3 | `in_stop_name` | The terminal stop for direction 1 (return direction). Quoted. |
-| 4 | `out_stop_name` | The terminal stop for direction 0 (forward direction). Quoted. |
-| 5+ | `,<HH:MM>,<HH:MM>` | Two columns: departures in direction 0, departures in direction 1. Empty cells mean "no departure for that direction at this row". The row is a "pair" only for layout — they're not linked. |
+| 3 | `in_stop_name` | Origin terminal of the column 0 departures. Quoted. |
+| 4 | `out_stop_name` | Origin terminal of the column 1 departures. Quoted. |
+| 5+ | `,<HH:MM>,<HH:MM>` | Two columns: departures from `in_stop_name`, departures from `out_stop_name`. Which catalog `direction_id` each column feeds is decided by where its origin sits in the catalog patterns — see [column orientation](./quirks-and-rules.md#origin-label-matching-exact--fuzzy--no-match-with-pattern-traversal). Empty cells mean "no departure from that terminal at this row". The row is a "pair" only for layout — they're not linked. |
 
 ### Times are local
 

@@ -101,12 +101,24 @@ service day. Routes where every cell is suspended get the
 CTP's CSV carries two terminal-name labels in its metadata header
 (rows 3 and 4):
 
-- `in_stop_name` = origin of col 0 buses = first stop of dir 0
-  pattern
-- `out_stop_name` = origin of col 1 buses = first stop of dir 1
-  pattern
+- `in_stop_name` = origin of col 0 buses
+- `out_stop_name` = origin of col 1 buses
 - (The other terminal is the destination of that direction and is
   used as the headsign.)
+
+**Column orientation.** CTP's column order does not follow the
+catalog's `direction_id`. `csvColumnsSwapped()` looks up each
+column's origin in both catalog patterns and feeds the column to the
+direction where that origin sits earliest. Presence alone can't
+decide it: on a two-terminal line (57 Alverna – Jiului) both labels
+occur in both patterns, one as origin and one as destination. When
+the columns are reversed, col 0 times go to dir 1 and col 1 times to
+dir 0, with an info line carrying `directionReversed: true`. The
+decision is made per service day from that day's own labels, since
+CTP's labels can differ by day (route 20: "Opera" on LV, "Posada" on
+S/D). The tiers below run once per route on the first service day's
+labels and compare each direction against the origin of the column
+that feeds it.
 
 The adapter validates these against the catalog pattern's stops
 using `findLabelInPattern()` + `terminalNamesMatch()` in
@@ -129,7 +141,7 @@ using `findLabelInPattern()` + `terminalNamesMatch()` in
    "Disp. Grigorescu" would falsely match "Disp. IRA" because both
    share "disp" — but those are different physical depots.
 
-Reported as a 5-tier build-log classification:
+Reported as a build-log classification:
 
 | Tier | When | Action |
 |---|---|---|
@@ -137,10 +149,7 @@ Reported as a 5-tier build-log classification:
 | `exact-one` | one exact, one fuzzy/no-match | info, trust column convention |
 | `fuzzy-both` | both fuzzy matches found | info, trust column convention |
 | `fuzzy-one` | one fuzzy, one no-match | info, trust column convention |
-| `swap-exact-both` | cross-direction (col 0 ↔ dir 1, col 1 ↔ dir 0) both exact | info, direction_id unchanged (RT feed alignment) |
-| `swap-fuzzy-both` | cross-direction both fuzzy | info, direction_id unchanged |
-| `swap-partial` | one cross-pair exact/fuzzy, other doesn't match anywhere | warn, asymmetric — operator likely renamed one terminal |
-| `no-match` | neither same-direction nor cross-direction matches anywhere in any pattern | warn with categorized sub-type |
+| `no-match` | neither label matches anywhere in its direction's pattern | warn with categorized sub-type |
 
 ### No-match sub-types (operator-actionable categorization)
 
@@ -157,22 +166,18 @@ Live data examples (2026-06-30):
 
 | Route | Sub-type | Diagnosis |
 |---|---|---|
-| 30 | (swap-exact-both → asymmetric) | Catalog patterns have 4 distinct terminal names; CSV describes a Disp. Grigorescu ↔ Disp. IRA corridor the catalog doesn't connect. Operator: ask Tranzy to realign the route's two patterns. |
+| 30 | (columns reversed → asymmetric) | Catalog patterns have 4 distinct terminal names; CSV describes a Disp. Grigorescu ↔ Disp. IRA corridor the catalog doesn't connect. Operator: ask Tranzy to realign the route's two patterns. |
 | M26 | `csv-placeholder` | `in_stop_name = "Cluj-Napoca"` is a city name, not a stop (matches CSV's own `route_long_name` substring). Operator: fix the CSV. |
 | 29S | `catalog-out-of-date` | `in_stop_name = "Sf.Ioan"` and `out_stop_name = "Pod Traian"` are real stops but neither is in the seed's patterns for this route. Operator: ask Tranzy to add these stops. |
-| 46 | `swap-partial` | col 1 ("Giratie Drum Faget") fuzzy-matches dir 0 first stop; col 0 ("Opera") doesn't match anything. Asymmetric catalog. |
+| 46 | (columns reversed) | col 1 ("Giratie Drum Faget") fuzzy-matches dir 0 first stop; col 0 ("Opera") doesn't match anything. Asymmetric catalog. |
 
 ### Why the warn-but-proceed strategy
 
-Trip direction is determined by **CSV column index** (col 0 = dir 0,
-col 1 = dir 1), not by the CSV header labels. So an origin-mismatch
-does NOT mean trips are going to the wrong direction — it means we
-can't trust the CSV's terminal name as a headsign fallback. We
-keep using catalog `direction_id` so the schedule stays aligned
-with the Tranzy RT feed (which uses Tranzy's catalog mapping).
-**We never flip `direction_id`** even when swap is detected — see
-the [route_long_name rewrite](#route-long_name-rewrite-from-csv)
-section below for the alternative use of swap detection.
+Once columns are oriented, an origin mismatch means we can't trust
+the CSV's terminal name as a headsign fallback; the times are still
+used. `direction_id` is always the catalog value, so the schedule
+stays aligned with the Tranzy RT feed (which uses Tranzy's catalog
+mapping). Only the column feeding each direction changes.
 
 ### `route_long_name` rewrite from CSV in/out
 
@@ -184,10 +189,9 @@ often stale or uses depot-relative origins ("Disp. X") that confuse
 riders. CSV labels reflect what CTP publishes in their timetable
 headers.
 
-**Direction order**: CTP's column convention (col 0 = origin of
-col 0 buses = dir 0; col 1 = origin of col 1 buses = dir 1) UNLESS
-a swap is detected (CSV col 0 actually matches catalog dir 1's
-first stop, not dir 0's). Tranzy's direction_id mapping is
+**Direction order**: origin of the column feeding dir 0, then origin
+of the column feeding dir 1 (see column orientation above). Tranzy's
+direction_id mapping is
 authoritative — dir 0 vs dir 1 stays Tranzy's contract for downstream
 consumers (including the GTFS-RT feed, which keys on Tranzy's ids).
 
@@ -196,8 +200,7 @@ consumers (including the GTFS-RT feed, which keys on Tranzy's ids).
 matching pattern. For routes where neither Tranzy's nor Transitous's
 pattern contains the CSV terminals (e.g. route 19, route 42 — both
 catalogs use a different corridor than the CSV), the CSV is the only
-authoritative source and the swap-detection falls back to "no swap"
-(the CTP convention). The symmetry guard (`patternsShareEndpoint()`)
+authoritative source and the columns keep CTP's order. The symmetry guard (`patternsShareEndpoint()`)
 was removed — CSV priority means trusting the operator's labels even
 when the catalog has 4 distinct terminal names (the route 30 case).
 
@@ -216,7 +219,7 @@ applied):
 | --- | --- | --- | --- |
 | 19 | Disp. Grigorescu - P-ta M. Viteazul Sud | Pod Traian / E. Quinet Sud | Pod Traian - E. Quinet Sud |
 | 42 | Disp. Grigorescu - Dacia Service | Pod Traian / Biserica Campului | Pod Traian - Biserica Campului |
-| 30 | Cart. Grigorescu - Str. Aurel Vlaicu | Disp. Grigorescu / Disp. IRA | Disp. IRA - Disp. Grigorescu (swap detected) |
+| 30 | Cart. Grigorescu - Str. Aurel Vlaicu | Disp. Grigorescu / Disp. IRA | Disp. IRA - Disp. Grigorescu (columns reversed) |
 
 For routes 19 and 42, Tranzy's catalog has a different corridor than
 the CSV — neither Tranzy's dir 0/1 patterns contain the CSV
@@ -225,12 +228,12 @@ terminals. Old tier-based filter would have skipped the rewrite
 match what CTP actually publishes on their website.
 
 For route 30, CSV col 0 ("Disp. Grigorescu") matches Tranzy dir 1's
-first stop ("EXPO Transilvania") — swap detected. CSV labels are
+first stop ("EXPO Transilvania") — columns reversed. CSV labels are
 used in reversed order to match the catalog's dir 0 → dir 1
 convention. Note that Tranzy's dir 1 first stop is actually
 "EXPO Transilvania", not "Disp. Grigorescu" — the fuzzy match here
 works because Tranzy's dir 1 *also* ends at a depot whose name
-contains "Grigorescu" (or similar — see the swap-detection INFO line
+contains "Grigorescu" (or similar — see the columns-reversed INFO line
 for the exact match). Operator review recommended for routes where
 the CSV terminals are depot names ("Disp. X") because the published
 `route_long_name` will surface those depot names to consumers
