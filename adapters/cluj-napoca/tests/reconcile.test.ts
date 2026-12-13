@@ -674,6 +674,30 @@ describe('csvColumnsSwapped', () => {
     expect(csvColumnsSwapped('Calea Floresti', 'Piata Garii', dir0, dir1)).toBe(false);
   });
 
+  it('swaps when an origin sits at the second stop of the other direction', () => {
+    const dir0 = stops('Piata Garii', 'Horea', 'Calea Floresti', 'Disp. Bucium');
+    const dir1 = stops('Disp. Bucium', 'Calea Floresti', 'Horea', 'Piata Garii');
+    expect(csvColumnsSwapped('Calea Floresti', 'Piata Garii', dir0, dir1)).toBe(true);
+  });
+
+  it('treats a label found only at the end of a pattern as evidence against it', () => {
+    // Route 30: neither catalog pattern starts at a CTP terminal; each
+    // label is only the LAST stop of one direction. Buses arrive at
+    // Disp. Grigorescu on dir 1, so the Grigorescu column is dir 0.
+    const dir0 = stops('Radio Romania Cluj', 'Clinicilor', 'Horea', 'Disp. IRA');
+    const dir1 = stops('EXPO Transilvania', 'Bucuresti', 'Aurel Vlaicu', 'Disp. Grigorescu');
+    expect(csvColumnsSwapped('Disp. Grigorescu', 'Disp. IRA', dir0, dir1)).toBe(false);
+  });
+
+  it('ignores labels that only match mid-pattern', () => {
+    // 43P on S/D: "Observatorului Nord" sits mid-route in both
+    // directions and the other label matches nothing, so there is no
+    // evidence to override CTP's column order.
+    const dir0 = stops('VIVO', 'Ciresilor', 'Zorilor', 'Observatorului Nord', 'Clinicilor', 'Dacia Service');
+    const dir1 = stops('Dacia Service', 'Clinicilor', 'Observatorului Nord', 'Zorilor', 'Ciresilor', 'VIVO Sosire');
+    expect(csvColumnsSwapped('Observatorului Nord', 'VIVO! Cluj-Napoca', dir0, dir1)).toBe(false);
+  });
+
   it('keeps columns when a direction has no pattern or nothing matches', () => {
     expect(csvColumnsSwapped('Alverna', 'Jiului', jiuluiToAlverna, null)).toBe(false);
     expect(csvColumnsSwapped('Foo', 'Bar', jiuluiToAlverna, alvernaToJiului)).toBe(false);

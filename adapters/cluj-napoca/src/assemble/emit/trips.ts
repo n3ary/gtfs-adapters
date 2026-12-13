@@ -813,12 +813,26 @@ function findLabelInPattern(label, pattern) {
 }
 
 /**
+ * How many stops at each end of a catalog pattern count as that
+ * pattern's terminal for CSV column orientation. Two, because CTP's
+ * origin label is sometimes the stop just after the catalog's first
+ * stop (M24: "Calea Floresti" at position 1).
+ */
+const TERMINAL_WINDOW = 2;
+
+/**
  * Whether CSV col 0 feeds catalog dir 1 (and col 1 feeds dir 0).
  *
- * Each column's origin label is looked up in both patterns; a column
- * belongs to the direction where its origin sits earliest. Presence
- * alone can't decide it: on a two-terminal line both labels occur in
- * both patterns, one as origin and one as destination.
+ * Each column's origin label is looked up in both patterns. Only a
+ * match at either end of a pattern is evidence: in the first
+ * TERMINAL_WINDOW stops it says the column starts that direction, in
+ * the last TERMINAL_WINDOW stops it says the column does NOT (buses
+ * arrive there). A mid-pattern match or no match is neutral. The
+ * columns are swapped only when the evidence for swapping is strictly
+ * stronger; a tie keeps CTP's order.
+ *
+ * Presence alone can't decide it: on a two-terminal line both labels
+ * occur in both patterns, one as origin and one as destination.
  *
  * @param {string} col0Origin
  * @param {string} col1Origin
@@ -827,10 +841,15 @@ function findLabelInPattern(label, pattern) {
  */
 export function csvColumnsSwapped(col0Origin, col1Origin, dir0Stops, dir1Stops) {
   if (!dir0Stops?.length || !dir1Stops?.length) return false;
-  // 0 = origin, approaching 1 = end of the pattern, 1 = absent.
+  // 0 = starts the direction, 1 = ends it, 0.5 = no evidence.
   const rank = (label, stops) => {
     const m = findLabelInPattern(label, stops);
-    return m ? m.position / stops.length : 1;
+    if (!m) return 0.5;
+    // At most half the pattern per end, so the two ends never overlap.
+    const window = Math.min(TERMINAL_WINDOW, Math.floor(stops.length / 2));
+    if (m.position < window) return 0;
+    if (m.position >= stops.length - window) return 1;
+    return 0.5;
   };
   const asIs = rank(col0Origin, dir0Stops) + rank(col1Origin, dir1Stops);
   const swapped = rank(col0Origin, dir1Stops) + rank(col1Origin, dir0Stops);
