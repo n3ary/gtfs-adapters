@@ -53,7 +53,19 @@ overrides:
   # 10.2.5 -> 11.0.1. The 10.x line comes in via readdir-glob; the 5.x
   # line (via glob@8) is already outside the advisory range and is
   # left alone by the >=10 selector.
-  minimatch@>=10: ^11.0.1
+  # GHSA-3924-r96c-gp9w / CVE-2026-141514 (proto key bypasses cache-key
+  # weighting in the shared matcher cache) flags 11.0.6 - 11.0.9, which
+  # the old ^11.0.1 floor resolved to via readdir-glob (archiver). The
+  # floor is raised so the 11.x line lands on a patched release.
+  minimatch@>=10: ^11.0.13
+  # GHSA-c6wh-w8c3-cv3g / CVE-2026-144291 (absolute `ignore` pattern
+  # silently bypassed when root/cwd contains braces) flags every glob
+  # <= 14.0.5, 8.x included. The only glob in this tree is glob@8.1.0,
+  # pulled in by protobufjs-cli (via gtfs-realtime-bindings), so a flat
+  # selector is what moves it onto a patched line. Same trade-off as
+  # gtfs-publisher: protobufjs-cli is never called at runtime, so the
+  # major bump cannot reach the adapters' code paths.
+  glob: ^14.0.9
   protobufjs: ^8.8.1
   postcss: ^8.5.23
   brace-expansion@<3: 2.1.7
