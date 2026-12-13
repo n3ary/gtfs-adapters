@@ -108,10 +108,18 @@ CTP's CSV carries two terminal-name labels in its metadata header
 
 **Column orientation.** CTP's column order does not follow the
 catalog's `direction_id`. `csvColumnsSwapped()` looks up each
-column's origin in both catalog patterns and feeds the column to the
-direction where that origin sits earliest. Presence alone can't
-decide it: on a two-terminal line (57 Alverna – Jiului) both labels
-occur in both patterns, one as origin and one as destination. When
+column's origin in both catalog patterns. Only a match at either end
+of a pattern counts: in the first 2 stops it says the column starts
+that direction, in the last 2 stops it says it doesn't (buses arrive
+there). A mid-pattern match or no match is no evidence. The columns
+are swapped only when the evidence for swapping is strictly
+stronger; a tie keeps CTP's order. Presence alone can't decide it:
+on a two-terminal line (57 Alverna – Jiului) both labels occur in
+both patterns, one as origin and one as destination. Ranking by raw
+position is not enough either: on route 30 each label is only the
+last stop of one catalog direction, and on 43P (S/D) the only
+matching label sits mid-route; both read as weak evidence for the
+wrong direction under a position ranking. When
 the columns are reversed, col 0 times go to dir 1 and col 1 times to
 dir 0, with an info line carrying `directionReversed: true`. The
 decision is made per service day from that day's own labels, since
