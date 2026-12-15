@@ -42,7 +42,7 @@
     "registry": "https://npm.pkg.github.com"
   },
   "dependencies": {
-    "@n3ary/gtfs-spec": "^0.7.5",
+    "@n3ary/gtfs-spec": "^26.7.11",
     "archiver": "^8.0.0",
     "csv-stringify": "^6.9.0",
     "gtfs-realtime-bindings": "^3.0.0"

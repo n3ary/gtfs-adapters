@@ -29,8 +29,8 @@ importers:
   adapters/cluj-napoca:
     dependencies:
       '@n3ary/gtfs-spec':
-        specifier: ^0.7.5
-        version: 0.7.5
+        specifier: ^26.7.11
+        version: 26.7.11
       archiver:
         specifier: ^8.0.0
         version: 8.0.0
@@ -321,8 +321,8 @@ packages:
     resolution: {integrity: sha512-TuB0x50EoAvEX/UEWITd8Mkn3WhiTjSvbTMCLj0BhsQEl5iUzjXdA0bETEVpTk+5TGTLR6QktI9H4hLviVeaAQ==}
     engines: {node: '>=v12.0.0'}
 
-  '@n3ary/gtfs-spec@0.7.5':
-    resolution: {integrity: sha512-b7EvFa9P8Nwlvftz398nzWvzPssp8DMGLy78rInI9h3AVsXDFtdRLBDXiUh3Sgxfze7cbjRG10QK/azZZaS/sw==, tarball: https://npm.pkg.github.com/download/@n3ary/gtfs-spec/0.7.5/8be1e4aafc10efe8ca7928d6947d95b44db65892}
+  '@n3ary/gtfs-spec@26.7.11':
+    resolution: {integrity: sha512-BZR5bztD9rxK9lYilmh4z7QuSvAxnHCrykgks3t4eUtlH53S0iLBc5iGIRFf63Gt8kNkBOEWfQD5ZlVKyvO6KQ==, tarball: https://npm.pkg.github.com/download/@n3ary/gtfs-spec/26.7.11/40b90ebef22818cf8c1fb342dfbea280289f59c7}
 
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
@@ -710,9 +710,6 @@ packages:
 
   csv-parse@7.0.3:
     resolution: {integrity: sha512-YFd3QM/yo17vH91L1IOZuvl09zM0zEEtdfTcOCKWcMdM++MNaQSyp09slXyFCLaPXvHstQFx/xC8myiFHSMUvw==}
-
-  csv-stringify@6.8.1:
-    resolution: {integrity: sha512-tZ6X6TKQyQgCo5OptXcyAbfN1pwmoxEqELPQ7KFazNErx7kiVsDK8o+VYRXhfMl4N9vvOOLXuioquR2MeP847A==}
 
   csv-stringify@6.9.0:
     resolution: {integrity: sha512-6b3e29CILFfSQ2nDRuZMRROzQOpPuJ+s8zPB5H7eK5ncXBbFOyVuRLU5Sx/zAUmVri3Ly49GyC8NEme4SVSAbA==}
@@ -1363,10 +1360,10 @@ snapshots:
     dependencies:
       lodash: 4.18.1
 
-  '@n3ary/gtfs-spec@0.7.5':
+  '@n3ary/gtfs-spec@26.7.11':
     dependencies:
       csv-parse: 7.0.3
-      csv-stringify: 6.8.1
+      csv-stringify: 6.9.0
       zod: 4.6.7
 
   '@oxc-project/types@0.161.0': {}
@@ -1624,8 +1621,6 @@ snapshots:
       readable-stream: 4.7.0
 
   csv-parse@7.0.3: {}
-
-  csv-stringify@6.8.1: {}
 
   csv-stringify@6.9.0: {}
 
