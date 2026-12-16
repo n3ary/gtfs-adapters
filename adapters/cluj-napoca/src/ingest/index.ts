@@ -31,8 +31,11 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { reconcile } from '../assemble/index.ts';
 import { writeGtfsZip } from '../gtfs.ts';
+import { feedWindow, yearsIn } from '../lib/dates.ts';
+import { fetchProgramAnnouncements } from '../sources/ctp-announcements/client.ts';
 import { CSV_SERVICE_KEYS } from '../sources/ctp-csv/client.ts';
 import { fetchAllCsvSchedules, fetchCtpCsv } from '../sources/ctp-csv/index.ts';
+import { fetchGovernmentHolidays } from '../sources/ro-holidays/client.ts';
 import { loadTransitousSeed } from '../sources/transitous/index.ts';
 import { TranzyClient } from '../sources/tranzy/index.ts';
 
@@ -167,11 +170,72 @@ export async function ingestBuild(opts: IngestOptions): Promise<IngestResult> {
   });
   console.log(`[ctp-csv] scraped ${csv.byRouteService.size} routes`);
 
+  // 3b. CTP "program special" announcements.
+  //
+  // CTP publishes the per-day timetable for a minivacanță (a legal holiday
+  // plus the bridge days around it) as a news item with a table. Those rows
+  // are the operator's authoritative statement of which timetable runs on
+  // which date, and they are what the feed's `calendar_dates.txt` is built
+  // from.
+  //
+  // Best-effort: a fetch failure leaves the map empty and the calendar falls
+  // back to the legal-holiday baseline (see `assemble/derive/serviceCalendar.ts`).
+  // The build must not die because a news page moved.
+  let announcementPrograms = new Map();
+  try {
+    const announcements = await fetchProgramAnnouncements();
+    announcementPrograms = new Map(announcements.rows.map((r) => [r.date, r.program]));
+    console.log(
+      `[ctp-announcements] ${announcements.rows.length} date(s) from ${announcements.sources.length} announcement(s)` +
+        (announcements.rows.length > 0
+          ? `: ${announcements.rows.map((r) => `${r.date}=${r.program}${r.window ? ` (${r.window})` : ''}`).join(' ')}`
+          : ''),
+    );
+  } catch (err) {
+    console.warn(`[ctp-announcements] failed: ${err.message || err}; using legal-holiday baseline`);
+  }
+
+  // 3c. The Government's yearly decision on the extra non-working days.
+  //
+  // The statutory holidays (Codul Muncii art. 139) are computed, so nothing
+  // has to be fetched for them. What changes every year is the decision the
+  // Government takes under art. 139(4) -- the days it grants off around the
+  // holidays for the budgetary sector -- so THAT is what gets fetched, from
+  // the official legislative portal.
+  //
+  // Best-effort: without the decision the feed still knows every statutory
+  // holiday; it just misses the bridge days the Government added.
+  const governmentDecisions = new Map();
+  try {
+    const { startDate: windowStart, endDate: windowEnd } = feedWindow(buildDate, calendarDays);
+    const years = yearsIn(windowStart, windowEnd);
+    const decisions = await fetchGovernmentHolidays(years);
+    for (const year of years) {
+      const decision = decisions.get(year);
+      if (!decision || decision.holidays.length === 0) continue;
+      governmentDecisions.set(
+        year,
+        decision.holidays.map((day) => ({
+          date: day.date,
+          name: day.name,
+          source: decision.decision ?? 'hotărâre de guvern',
+        })),
+      );
+      console.log(
+        `[ro-holidays] ${year}: ${decision.holidays.length} day(s) from ${decision.decision ?? 'the yearly decision'}`,
+      );
+    }
+  } catch (err) {
+    console.warn(`[ro-holidays] failed: ${err.message || err}; statutory holidays only`);
+  }
+
   // 4. Reconcile.
   const { files, warnings, stats } = await reconcile({
     seed,
     tranzy: tranzyData,
     csv,
+    announcements: announcementPrograms,
+    governmentDecisions,
     options: { calendarDays, buildDate },
   });
 

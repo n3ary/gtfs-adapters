@@ -103,6 +103,14 @@ export type StaticExtensionFeedConfig = {
    * schema coercion in `staticExtension()`.
    */
   routeTags?: ReadonlyArray<Record<string, string>>;
+  /**
+   * Pre-parsed `_holidays.txt` rows. The orchestrator populates this by
+   * walking `producerExtensions` and reading the declared file from the zip
+   * via a generic CSV reader. Each row is
+   * `{ date, kind, name }` -- `kind` is `holiday` for an official public
+   * holiday and `special` for an operator day that is not one.
+   */
+  holidays?: ReadonlyArray<Record<string, string>>;
   [key: string]: unknown;
 };
 
@@ -115,11 +123,11 @@ export type StaticExtensionFeedConfig = {
  * feed-agnostic — adding a new producer extension is an adapter-only
  * change, not a publisher change.
  *
- * For the cluj adapter, the only declared producer extension is
- * `_route_tags.txt` (issue #25, the n:m route->tag mapping). Adding
- * another file in the future (e.g. `_poi.txt`, `_fare_zones.txt`) is
- * a one-line entry here plus a corresponding `tableExtension`
- * registration in `staticExtension()`.
+ * For the cluj adapter the declared producer extensions are
+ * `_route_tags.txt` (issue #25, the n:m route->tag mapping) and
+ * `_holidays.txt` (the public-holiday marker). Adding another file in the
+ * future (e.g. `_poi.txt`, `_fare_zones.txt`) is a one-line entry here plus a
+ * corresponding `tableExtension` registration in `staticExtension()`.
  */
 export const producerExtensions: ReadonlyArray<{
   /** File name in the GTFS zip (e.g. '_route_tags.txt'). */
@@ -129,7 +137,10 @@ export const producerExtensions: ReadonlyArray<{
    * parsed rows. The adapter reads this key in `staticExtension()`.
    */
   feedConfigKey: string;
-}> = [{ fileName: '_route_tags.txt', feedConfigKey: 'routeTags' }];
+}> = [
+  { fileName: '_route_tags.txt', feedConfigKey: 'routeTags' },
+  { fileName: '_holidays.txt', feedConfigKey: 'holidays' },
+];
 
 /**
  * Construct the StaticExtension object for this feed.
@@ -195,6 +206,31 @@ export function staticExtension(feedConfig: StaticExtensionFeedConfig): StaticEx
       // duplicate detection in tests. The cluj adapter's
       // `applyStaticPostLoad` test asserts the expected row count
       // per `route_id` so accidental over-insertion fails loudly.
+      // `_holidays` -- the public-holiday marker.
+      //
+      // GTFS has no field for "this date is a public holiday called X", so
+      // the adapter publishes the marker itself: `date`, `kind` and the
+      // official `name`. The consumer uses it to tell the rider WHICH
+      // holiday it is; the timetable itself comes from the standard
+      // `calendar_dates.txt`.
+      _holidays: {
+        columns: [
+          ['date', 'TEXT NOT NULL'],
+          ['kind', 'TEXT NOT NULL'],
+          ['name', 'TEXT'],
+        ],
+        // Coerce the raw CSV rows into the typed shape the SQLite columns
+        // need. An empty name becomes null -- the consumer renders "public
+        // holiday" when there is no name.
+        rows:
+          feedConfig.holidays && feedConfig.holidays.length > 0
+            ? feedConfig.holidays.map((r) => ({
+                date: r.date ?? '',
+                kind: r.kind ?? 'holiday',
+                name: r.name && r.name.length > 0 ? r.name : null,
+              }))
+            : [],
+      },
       _route_tags: {
         columns: [
           ['tag_id', 'TEXT NOT NULL'],
