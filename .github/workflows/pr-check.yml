@@ -8,6 +8,13 @@
 # Permissions: contents: read
 # Secrets:     NPM_TOKEN (for pnpm install from GH Packages)
 # Owner:       @ciotlosm
+#
+# Merge queue: `main` is behind a merge queue, which is why this
+# workflow also runs on merge_group. GitHub builds the PR on top of the
+# latest `main` and re-runs these checks on that merged state. A PR
+# does not need an up-to-date head branch to enter the queue, and the
+# queue owns the merge method: use `gh pr merge --auto`, not
+# `gh pr merge --auto --squash`.
 # Run time:    ~3-5 min
 # ----------------------------------------------------------------------------
 name: '[check] PR validation (on PR)'
