@@ -204,7 +204,11 @@ jobs:
         with:
           package-dir: adapters/${{ matrix.adapter }}
           tag-template: 'adapters/{name}/v{version}'
-          version-override: ${{ needs.detect.outputs.force_version }}
+          # The job output is declared as `force-version` (with a dash),
+          # so property access needs bracket notation. The old
+          # `needs.detect.outputs.force_version` resolved to nothing and
+          # silently ignored the workflow's force-version input.
+          version-override: ${{ needs.detect.outputs['force-version'] }}
           access: restricted
           github-token: ${{ secrets.GITHUB_TOKEN }}
           npm-token: ${{ secrets.NPM_TOKEN }}
