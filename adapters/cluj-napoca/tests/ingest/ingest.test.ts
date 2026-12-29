@@ -17,6 +17,25 @@ const ctpMockState = vi.hoisted(() => ({
   throwOnNext: null as Error | null,
 }));
 
+// The two clients that reach the network on their own: CTP's news index
+// and the legislative portal. The test exercises the orchestration, not the
+// portals -- without these the build fetches both on every run, which is
+// slow and fails whenever either site is down.
+const portalMockState = vi.hoisted(() => ({
+  askedYears: [] as number[],
+}));
+
+vi.mock('../../src/sources/ctp-announcements/client.ts', () => ({
+  fetchProgramAnnouncements: async () => ({ rows: [], sources: [] }),
+}));
+
+vi.mock('../../src/sources/ro-holidays/client.ts', () => ({
+  fetchGovernmentHolidays: async (years: number[]) => {
+    portalMockState.askedYears = years;
+    return new Map();
+  },
+}));
+
 // Mock Tranzy + Transitous + CTP so the test exercises only the
 // orchestration in src/ingest/index.ts. The mocks use the existing
 // fixture data via the seed-builder helper, so the produced zip is
@@ -160,6 +179,20 @@ describe('ingestBuild', () => {
     expect(state.lastTranzyOpts.agencyId).toBe('2'); // DEFAULT_AGENCY_ID
     expect(state.lastTranzyOpts.rateLimitMs).toBe(500); // TranzyClient default
     expect(state.lastTranzyOpts.apiKey).toBe('fake');
+  });
+
+  it('asks the legislative portal for the years its window spans', async () => {
+    // The yearly decision is what adds the bridge days around the
+    // holidays, so the ingest has to reach the portal -- and it has to ask
+    // for every year the window touches, not just the first one.
+    portalMockState.askedYears = [];
+    await ingestBuild({
+      outputDir: join(WORK, 'portal'),
+      secrets: { TRANZY_API_KEY: 'fake' },
+      calendarDays: 30,
+      buildDate: new Date('2026-12-20T12:00:00Z'),
+    });
+    expect(portalMockState.askedYears).toEqual([2026, 2027]);
   });
 
   it('propagates WAF fail-fast from fetchAllCsvSchedules', async () => {

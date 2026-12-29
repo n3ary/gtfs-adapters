@@ -16,12 +16,15 @@ import { CalendarRowSchema, serializeRows } from '@n3ary/gtfs-spec/spec';
  *   LD (Zilnic)     = every day
  *
  * Date window: today + `GTFS_CALENDAR_DAYS` (default 180). The feed is
- * published daily, so this is "next 6 months from build date".
+ * published daily, so this is "next 6 months from build date". "Today" is
+ * the operator's day (Europe/Bucharest), not the build machine's.
  *
  * Routes that don't have any trips (suspended, no CSV, no pattern) are
  * silently absent from calendar.txt — that's correct, GTFS doesn't
  * require every service_id to appear.
  */
+
+import { feedWindow } from '../../lib/dates.ts';
 
 const SERVICE_WEEKDAYS = {
   LV: { mon: 1, tue: 1, wed: 1, thu: 1, fri: 1, sat: 0, sun: 0 },
@@ -47,6 +50,7 @@ const SERVICE_WEEKDAYS = {
 export function reconcileCalendar({ serviceIds, daysAhead = 180, buildDate = new Date() }) {
   const rows = [];
   const unknownServiceIds = [];
+  const { startDate, endDate } = feedWindow(buildDate, daysAhead);
   for (const serviceId of serviceIds) {
     const wd = SERVICE_WEEKDAYS[serviceId];
     if (!wd) {
@@ -62,21 +66,11 @@ export function reconcileCalendar({ serviceIds, daysAhead = 180, buildDate = new
       friday: String(wd.fri),
       saturday: String(wd.sat),
       sunday: String(wd.sun),
-      start_date: yyyymmdd(buildDate),
-      end_date: yyyymmdd(addDays(buildDate, daysAhead)),
+      start_date: startDate,
+      end_date: endDate,
     });
   }
   return { rows, unknownServiceIds };
-}
-
-function yyyymmdd(d) {
-  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function addDays(d, n) {
-  const out = new Date(d);
-  out.setDate(out.getDate() + n);
-  return out;
 }
 
 export async function calendarToTxt(rows) {

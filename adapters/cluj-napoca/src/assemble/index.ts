@@ -16,11 +16,16 @@
  * Returns everything the zip writer needs in `src/gtfs.js`.
  */
 
+import { feedDay } from '../lib/dates.ts';
 import { info, warnMsg } from '../lib/log-severity.ts';
 import { runDataQualityChecks } from './check/data-quality.ts';
 import { calendarToTxt, reconcileCalendar } from './derive/calendar.ts';
+import { calendarDatesToTxt, reconcileCalendarDates } from './derive/calendarDates.ts';
 import { frequenciesToTxt, reconcileFrequencies } from './derive/frequencies.ts';
+import { type GovernmentDay, officialHolidaysForWindow } from './derive/officialHolidays.ts';
 import { seedPatternsByRouteDir, tranzyPatternsByRouteDir } from './derive/patterns.ts';
+import type { ServiceProgram } from './derive/serviceCalendar.ts';
+import { buildHolidaysTxt } from './emit/holidayMarker.ts';
 import { buildNetworks, formatNetworkUsageSummary } from './emit/networks.ts';
 import { buildRouteTags, formatRouteTagsSummary } from './emit/routeTags.ts';
 import { reconcileTranzyFallback } from './emit/tranzy-fallback.ts';
@@ -35,6 +40,8 @@ import { reconcileStops, stopsToTxt } from './merge/stops.ts';
  *   seed: { agencyTxt: string, routes: any[], stops: any[], trips: any[], stopTimes: Map<string, any>, shapesById: Map<string, any> },
  *   tranzy: { routes: any[], stops: any[], trips: any[], shapes: any[], stop_times: any[] } | null,
  *   csv: { byRouteService: Map<string, Map<string, any>>, warnings: string[] },
+ *   announcements?: Map<string, ServiceProgram>,
+ *   governmentDecisions?: Map<number, GovernmentDay[]>,
  *   options?: { calendarDays?: number, buildDate?: Date, timing?: object },
  * }} input
  * @returns {{
@@ -46,13 +53,35 @@ import { reconcileStops, stopsToTxt } from './merge/stops.ts';
  *     'trips.txt': string,
  *     'stop_times.txt': string,
  *     'calendar.txt': string,
+ *     'calendar_dates.txt': string,
  *     'feed_info.txt': string,
  *   },
  *   warnings: string[],
  *   stats: object,
  * }}
  */
-export async function reconcile({ seed, tranzy, csv, options = {} }) {
+export async function reconcile({
+  seed,
+  tranzy,
+  csv,
+  announcements,
+  governmentDecisions,
+  options = {},
+}: {
+  seed: {
+    agencyTxt: string;
+    routes: any[];
+    stops: any[];
+    trips: any[];
+    stopTimes: Map<string, any>;
+    shapesById: Map<string, any>;
+  };
+  tranzy: { routes: any[]; stops: any[]; trips: any[]; shapes: any[]; stop_times: any[] } | null;
+  csv: { byRouteService: Map<string, Map<string, any>>; warnings: string[] };
+  announcements?: Map<string, ServiceProgram>;
+  governmentDecisions?: Map<number, GovernmentDay[]>;
+  options?: { calendarDays?: number; buildDate?: Date; timing?: object };
+}) {
   const warnings = [];
 
   const { routes, byRouteId: routesByRouteId } = reconcileRoutes({ seed, tranzy, warnings });
@@ -111,6 +140,49 @@ export async function reconcile({ seed, tranzy, csv, options = {} }) {
   });
   if (unknownServiceIds.length > 0) {
     warnings.push(warnMsg(`Unknown service_ids encountered: ${unknownServiceIds.join(', ')}`));
+  }
+
+  // Calendar dates — the per-date exceptions to the weekly pattern.
+  //
+  // `calendar.txt` only knows "Mon-Fri = LV, Sat = S, Sun = D". On a public
+  // holiday CTP runs a different timetable (announced a couple of days
+  // ahead), so without an exception row the feed claims the weekday
+  // timetable runs and riders wait for buses that do not exist.
+  //
+  // `calendar_dates.txt` is the standard GTFS mechanism for this: remove the
+  // weekday service on the date (exception_type 2), add the announced one
+  // (exception_type 1). Dates where the announced timetable matches the
+  // plain weekday pattern produce no rows at all.
+  const calendarStart = calendarRows[0]?.start_date;
+  const calendarEnd = calendarRows[0]?.end_date;
+  let calendarDateRows = [];
+  let holidayMarkers = [];
+  if (calendarStart && calendarEnd) {
+    // The public holidays the official sources list for this window: the
+    // statute (computed) plus the days the Government's yearly decision
+    // granted off (fetched at ingest time).
+    const officialHolidays = officialHolidaysForWindow(calendarStart, calendarEnd, governmentDecisions);
+    const {
+      rows: dateRows,
+      changes: serviceChanges,
+      markers,
+      warnings: dateWarnings,
+    } = reconcileCalendarDates({
+      serviceIds: calendarRows.map((r) => r.service_id),
+      startDate: calendarStart,
+      endDate: calendarEnd,
+      announcements,
+      officialHolidays,
+    });
+    calendarDateRows = dateRows;
+    holidayMarkers = markers;
+    warnings.push(...dateWarnings);
+    if (serviceChanges.length > 0) {
+      console.log(
+        `[calendar_dates] ${serviceChanges.length} date(s) with a non-weekday timetable: ` +
+          serviceChanges.map((c) => `${c.date}=${c.to}`).join(' '),
+      );
+    }
   }
   // (Was: emitted unconditionally even when empty, leaving a trailing
   // colon in the build log. Now guarded by the length check above.)
@@ -232,6 +304,10 @@ export async function reconcile({ seed, tranzy, csv, options = {} }) {
     'trips.txt': await tripsToTxt(allTripRows),
     'stop_times.txt': await stopTimesToTxt(allStopTimeRows),
     'calendar.txt': await calendarToTxt(calendarRows),
+    'calendar_dates.txt': await calendarDatesToTxt(calendarDateRows),
+    // Producer extension -- the holiday marker. GTFS has no field for "this
+    // date is a public holiday called X", so the adapter publishes it.
+    '_holidays.txt': buildHolidaysTxt(holidayMarkers),
     'frequencies.txt': await frequenciesToTxt(frequencyRows),
     'networks.txt': networksTxt,
     'route_networks.txt': routeNetworksTxt,
@@ -261,6 +337,7 @@ export async function reconcile({ seed, tranzy, csv, options = {} }) {
     stopTimes: allStopTimeRows.length,
     frequencyAnchors: frequencyRows.length,
     calendarServices: calendarRows.length,
+    holidayMarkers: holidayMarkers.length,
     networks: networkUsage.size,
     tripDiagnostics,
   };
@@ -306,9 +383,7 @@ function ensureAgencyTimezone(seedAgencyTxt, tz) {
 }
 
 function feedInfoTxt({ buildDate, startDate, endDate }) {
-  const yyyymmdd = (d) =>
-    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const version = yyyymmdd(buildDate);
+  const version = feedDay(buildDate);
   return (
     [
       'feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version',

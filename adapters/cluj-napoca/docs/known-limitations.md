@@ -127,6 +127,46 @@ trip IDs might match is **not** calendar-aware in the same way. We may need
 to align `calendar.txt` with CTP's published service calendar — separate
 investigation.
 
+### 4a. A public holiday runs a different timetable — and GTFS has no word for "holiday"
+
+CTP publishes three timetables per line (`LV` Mon–Fri, `S` Saturday, `D`
+Sunday) and, on a public holiday, runs one of them instead of the weekday
+one.
+
+The adapter resolves the date → timetable and publishes it as
+`calendar_dates.txt` (remove the weekday service, add the announced one) —
+the standard GTFS mechanism, so every consumer picks the exception up
+without a special case. The resolution order is: CTP's announcement, then the
+default rule "a public holiday runs the Sunday timetable".
+
+Neither the holidays nor the timetable are written down in this repository.
+The holidays are computed from Codul Muncii art. 139(1) (the statute is
+quoted as rules, and the movable feasts come out of the Orthodox computus),
+and the Government's yearly decision under art. 139(4) — the bridge days it
+grants around the holidays — is fetched from the official legislative portal.
+A date in the past is therefore resolved by the same rule as a date in the
+future.
+
+Every announced day is checked against that official list: a day that is not
+a public holiday, and a holiday the operator treats differently from the
+rule, are reported in the build log.
+
+**Limitations:**
+
+- The **holiday's name** ("Sfântul Andrei") has no GTFS field. The adapter
+  publishes it as a producer extension (`_holidays.txt` → the `_holidays`
+  SQLite table), so a consumer can name the holiday — but only if it reads
+  the extension. A plain GTFS consumer still says "special timetable today".
+- The **operating window** CTP announces ("06:00–23:00" instead of the
+  normal day plus night service) has no GTFS representation either. It is
+  parsed and logged, not enforced.
+- The default rule is a rule, not a fact: CTP's choices are not perfectly
+  regular (6 Jan 2024 ran the *Saturday* timetable). The announcement wins
+  wherever there is one.
+- The Government's yearly decision is fetched, so a build that runs while the
+  portal is unreachable misses the bridge days. The statutory holidays are
+  unaffected — they are computed.
+
 ## 5. Tranzy `stop_code` is sometimes a Roman numeral
 
 **Source:** empirical observation from the ctp-gtfs-adapter fixtures
